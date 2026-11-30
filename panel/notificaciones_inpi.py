@@ -252,7 +252,7 @@ SELECT_MOVIMIENTOS = """
     FROM cartera_novedades nv
     LEFT JOIN cartera_marcas cm ON cm.acta = nv.acta
     LEFT JOIN clientes c ON c.id = COALESCE(nv.cliente_id, cm.cliente_id)
-    WHERE nv.tipo IN ('ubicacion', 'estado', 'oposicion', 'movimiento')
+    WHERE nv.tipo IN ('ubicacion', 'estado', 'oposicion', 'movimiento', 'publicacion')
 """
 
 
@@ -331,9 +331,18 @@ def clasificar_movimiento(f: dict):
         return {**base, "tipo": "Vista" if es_vista else "Oposición recibida", "icono": "👁" if es_vista else "⚠️",
                 "explicacion": "", "_grupo": "vista" if es_vista else "oposicion"}
 
+    if tipo == "publicacion":   # 30/11/2026: antes no llegaba a la campanita (TIMBEROS)
+        m = _re.search(r"N° (\d+)", texto)
+        return {**base, "tipo": "Publicada en el boletín" + (f" N° {m.group(1)}" if m else ""), "icono": "📰",
+                "explicacion": SECTOR_INTERNO["publicacion"][1], "_grupo": "publicacion"}
+
     if tipo == "movimiento":
         if "ratifica" in limpio:
             return None
+        if "hoja publicacion" in limpio:   # la fila de la grilla trae el número de boletín como referencia
+            m = _re.search(r"Hoja Publicaci[oó]n\s*—\s*(\S+)", texto)
+            return {**base, "tipo": "Publicada en el boletín" + (f" N° {m.group(1)}" if m else ""), "icono": "📰",
+                    "explicacion": SECTOR_INTERNO["publicacion"][1], "_grupo": "publicacion"}
         if "opo. de marcas" in limpio or "oposicion de marcas" in limpio:
             return {**base, "tipo": "Oposición recibida", "icono": "⚠️",
                     "explicacion": "Un tercero presentó una oposición. Figura en el expediente antes de que el "

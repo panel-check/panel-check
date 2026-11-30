@@ -850,9 +850,13 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                     """SELECT acta, denominacion, tipo, clase, titular, fecha_presentacion, fecha_publicacion,
                               estado_tramite, fecha_concesion, numero_disposicion, fecha_vencimiento_marca,
                               tuvo_oposicion, detalle_oposicion, ultimo_movimiento, ultimo_movimiento_fecha,
-                              consultado_en, agente
+                              consultado_en, agente, grilla_claves
                        FROM cartera_marcas WHERE acta = %s""", (t["acta_efectiva"],))
                 marca = cur.fetchone()
+                if marca:   # número de boletín de la publicación (30/11/2026)
+                    import cartera
+                    marca = dict(marca)
+                    marca["boletin"] = cartera.boletin_publicacion(marca.pop("grilla_claves", None))
                 # Las novedades de todas las actas del trabajo (la principal y las extra), con el acta a la vista
                 # cuando hay más de una; los dictámenes y resoluciones van resaltados (27/11/2026).
                 actas_t = [str(a) for a in [t["acta_efectiva"], *(t.get("actas_extra") or [])] if a]

@@ -52,7 +52,7 @@ function estadoMarca(m) {
   if (m.estado_tramite === "Concedida") return { clave: "concedida", texto: "Concedida", clase: "ok" };
   if (m.estado_tramite === "Denegada") return { clave: "denegada", texto: "Denegada", clase: "mal" };
   if (!m.consultado_en) return { clave: "pendiente", texto: "Pendiente de consultar", clase: "aviso", ayuda: "Todavía no se consultó en INPI: se completa sola en la próxima revisión" };
-  if (m.fecha_publicacion) return { clave: "publicada", texto: "Publicada", clase: "azul", ayuda: "Publicada en el boletín el " + crmFecha(m.fecha_publicacion) };
+  if (m.fecha_publicacion) return { clave: "publicada", texto: "Publicada" + (m.boletin_publicacion ? " · Bol. " + esc(m.boletin_publicacion) : ""), clase: "azul", ayuda: "Publicada en el boletín" + (m.boletin_publicacion ? " N° " + m.boletin_publicacion : "") + " el " + crmFecha(m.fecha_publicacion) };
   return { clave: "en_tramite", texto: "En trámite", clase: "" };
 }
 

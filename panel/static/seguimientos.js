@@ -625,7 +625,7 @@ function lineaTiempo(d) {
     tipo: n.importante ? `${n.importante.icono} ${n.importante.titulo}` : "INPI",
     texto: (n.mostrar_acta ? `Acta ${n.acta} · ` : "") + n.texto + (n.importante ? `\n${n.importante.explicacion}` : ""),
     importante: !!n.importante }));
-  if (ex?.marca?.fecha_publicacion) items.push({ fecha: ex.marca.fecha_publicacion, orden: ex.marca.fecha_publicacion, tipo: "INPI", color: "#7c3aed", texto: "Publicada en el boletín" });
+  if (ex?.marca?.fecha_publicacion) items.push({ fecha: ex.marca.fecha_publicacion, orden: ex.marca.fecha_publicacion, tipo: "INPI", color: "#7c3aed", texto: "Publicada en el boletín" + (ex.marca.boletin ? " N° " + ex.marca.boletin : "") });
   if (ex?.marca?.fecha_presentacion) items.push({ fecha: ex.marca.fecha_presentacion, orden: ex.marca.fecha_presentacion, tipo: "INPI", color: "#7c3aed", texto: "Solicitud presentada" });
   if (t.notificacion) items.push({ fecha: t.notificacion, orden: t.notificacion, tipo: "Plazo", color: "#ea580c", texto: `Notificación (${t.servicio_nombre})` });
   if (t.contratacion) items.push({ fecha: t.contratacion, orden: t.contratacion, tipo: "Contratación", color: "#16a34a", texto: "Nos contrató" });
@@ -717,7 +717,7 @@ function bloqueExpediente(d) {
       ${celda("Último movimiento", [m.ultimo_movimiento, m.ultimo_movimiento_fecha && fecha(m.ultimo_movimiento_fecha)].filter(Boolean).join(" · "))}
       ${celda("Clase", m.clase)}${celda("Titular", m.titular)}
       ${celda("Presentada", m.fecha_presentacion && fecha(m.fecha_presentacion))}
-      ${celda("Publicada", m.fecha_publicacion && fecha(m.fecha_publicacion))}
+      ${celda("Publicada", m.fecha_publicacion && (fecha(m.fecha_publicacion) + (m.boletin ? ` · Boletín N° ${m.boletin}` : "")))}
       ${celda("Concedida", m.fecha_concesion && fecha(m.fecha_concesion))}
       ${m.tuvo_oposicion ? celda("Oposición", detalleOposicion(m.detalle_oposicion)) : ""}
     </div>`;
