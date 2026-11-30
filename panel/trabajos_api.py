@@ -682,12 +682,16 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                                          ahora.date() + _dt.timedelta(days=tc.FOLLOWUPS_DIAS_ADELANTE))
             cur.execute("SELECT evento_id FROM seguimiento_followups")
             hechos = {f["evento_id"] for f in cur.fetchall()}
+            _tabla_followups_manuales(cur)
+            cur.execute("SELECT * FROM seguimiento_followups_manuales WHERE hecho_en IS NULL ORDER BY fecha, id")
+            manuales = cur.fetchall()
             cur.execute("RELEASE SAVEPOINT fu")
         except Exception as e:
             cur.execute("ROLLBACK TO SAVEPOINT fu")
             print(f"[seguimientos] follow ups: {e}")
             return []
-        tarjetas = tc.tarjetas_followup(eventos, hechos, ahora)
+        tarjetas = tc.ordenar_followups(tc.tarjetas_followup(eventos, hechos, ahora)
+                                        + tc.tarjetas_followup_manuales(manuales, ahora.date()))
         # Los informes del lead o del cliente de cada reunión (los de esas marcas primero), para tenerlos a mano.
         claves = list({t["clave"] for t in tarjetas if t.get("clave")})
         clientes = list({t["cliente_id"] for t in tarjetas if t.get("cliente_id")})
@@ -706,6 +710,82 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             qq = q.strip().lower()
             tarjetas = [t for t in tarjetas if qq in " ".join([t["titulo"], t["quien"], *t["marcas"], *t["actas"]]).lower()]
         return tarjetas
+
+    # ── Follow ups a mano (30/11/2026): una llamada espontánea, creada desde la página de un informe ─────────────
+    def _tabla_followups_manuales(cur):
+        cur.execute("""CREATE TABLE IF NOT EXISTS seguimiento_followups_manuales (
+                           id          BIGSERIAL PRIMARY KEY,
+                           informe_id  INTEGER,
+                           lead_clave  TEXT,
+                           cliente_id  INTEGER,
+                           quien       TEXT,
+                           marca       TEXT,
+                           fecha       DATE NOT NULL,
+                           nota        TEXT,
+                           creado_por  TEXT,
+                           creado_en   TIMESTAMPTZ NOT NULL DEFAULT now(),
+                           hecho_por   TEXT,
+                           hecho_en    TIMESTAMPTZ)""")
+
+    class FollowupManual(BaseModel):
+        informe_id: int
+        fecha: Optional[str] = None    # día de la llamada (por defecto, hoy)
+        nota: Optional[str] = None
+
+    @router.post("/api/trabajos-followups")
+    def followup_crear(body: FollowupManual, usuario: str = Depends(verificar_login)):
+        """Crea un follow-up en la columna Follow ups a partir de un informe (la persona y la marca del informe)."""
+        import datetime as _dt
+        import calendario_core as cal
+        try:
+            fecha = _dt.date.fromisoformat(body.fecha) if body.fecha else _dt.datetime.now(cal.TZ).date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Fecha inválida")
+        with conexion() as conn, rcur(conn) as cur:
+            cur.execute("SELECT id, marca, cliente_id, lead_clave, lead_nombre FROM informes_viabilidad WHERE id = %s",
+                        (body.informe_id,))
+            inf = cur.fetchone()
+            if not inf:
+                raise HTTPException(status_code=404, detail="No existe ese informe")
+            quien = inf.get("lead_nombre") or inf.get("lead_clave") or ""
+            if inf.get("cliente_id"):
+                cur.execute("SELECT nombre FROM clientes WHERE id = %s", (inf["cliente_id"],))
+                c = cur.fetchone()
+                quien = (c and c["nombre"]) or quien
+            _tabla_followups_manuales(cur)
+            cur.execute("""INSERT INTO seguimiento_followups_manuales
+                               (informe_id, lead_clave, cliente_id, quien, marca, fecha, nota, creado_por)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                        (inf["id"], inf.get("lead_clave"), inf.get("cliente_id"), quien, inf.get("marca"), fecha,
+                         (body.nota or "").strip() or None, usuario))
+            nuevo = cur.fetchone()["id"]
+            conn.commit()
+        return {"ok": True, "id": nuevo, "fecha_followup": tc.fecha_followup(fecha).isoformat()}
+
+    @router.get("/api/trabajos-followups/informe/{informe_id}")
+    def followups_de_informe(informe_id: int, _: str = Depends(verificar_login)):
+        """Los follow-ups pendientes creados desde este informe (para mostrarlo en el botón)."""
+        with conexion() as conn, rcur(conn) as cur:
+            _tabla_followups_manuales(cur)
+            cur.execute("""SELECT id, fecha FROM seguimiento_followups_manuales
+                           WHERE informe_id = %s AND hecho_en IS NULL ORDER BY fecha DESC""", (informe_id,))
+            filas = cur.fetchall()
+            conn.commit()
+        return {"followups": [{"id": f["id"], "fecha": f["fecha"].isoformat(),
+                               "fecha_followup": tc.fecha_followup(f["fecha"]).isoformat()} for f in filas]}
+
+    @router.post("/api/trabajos-followups/manual/{fid}/hecho")
+    def followup_manual_hecho(fid: int, hecho: bool = True, usuario: str = Depends(verificar_login)):
+        with conexion() as conn, rcur(conn) as cur:
+            _tabla_followups_manuales(cur)
+            if hecho:
+                cur.execute("UPDATE seguimiento_followups_manuales SET hecho_en = now(), hecho_por = %s WHERE id = %s",
+                            (usuario, fid))
+            else:
+                cur.execute("UPDATE seguimiento_followups_manuales SET hecho_en = NULL, hecho_por = NULL WHERE id = %s",
+                            (fid,))
+            conn.commit()
+        return {"ok": True}
 
     @router.post("/api/trabajos-followups/{evento_id}/hecho")
     def followup_hecho(evento_id: int, hecho: bool = True, usuario: str = Depends(verificar_login)):

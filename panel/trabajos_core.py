@@ -212,10 +212,38 @@ def tarjetas_followup(eventos, hechos, ahora):
                     "clave": next((v.get("clave") for v in (e.get("vinculos") or []) if v.get("clave") and not v.get("cliente_id")), None),
                     "marcas": marcas, "actas": e.get("actas") or [], "meet_url": e.get("meet_url"),
                     "modalidad": e.get("modalidad"), "lugar": e.get("lugar")})
-    orden_estado = {"atrasado": 0, "hoy": 1, "espera": 2, "reunion": 3}
     for t in out:
         t["informes"] = []
-    out.sort(key=lambda t: (orden_estado[t["estado"]], t["fecha_followup"] if t["estado"] != "reunion" else t["fecha"], t["hora"]))
+    return ordenar_followups(out)
+
+
+def ordenar_followups(tarjetas):
+    """Atrasados (el más viejo arriba), hoy, en espera y reuniones próximas, cada uno por fecha."""
+    orden_estado = {"atrasado": 0, "hoy": 1, "espera": 2, "reunion": 3}
+    return sorted(tarjetas, key=lambda t: (orden_estado[t["estado"]],
+                                           t["fecha_followup"] if t["estado"] != "reunion" else t["fecha"],
+                                           t.get("hora") or ""))
+
+
+def tarjetas_followup_manuales(filas, hoy):
+    """Follow-ups creados a mano desde un informe (30/11/2026: llamadas espontáneas que no están en el
+    Calendario). Cada fila: id, fecha (de la llamada), quien, marca, lead_clave, cliente_id, informe_id, nota.
+    El follow-up va 3 días después de la llamada, igual que los de las reuniones. La llamada ya pasó, así que
+    el estado es espera / hoy / atrasado. El id de la tarjeta es «m<id>» para no chocar con los eventos."""
+    import datetime as _dt
+    out = []
+    for f in filas:
+        fecha = f["fecha"] if isinstance(f["fecha"], _dt.date) else _dt.date.fromisoformat(str(f["fecha"]))
+        fu = fecha_followup(fecha)
+        estado = "espera" if fu > hoy else "hoy" if fu == hoy else "atrasado"
+        out.append({"id": f"m{f['id']}", "manual": True, "titulo": "Llamada", "fecha": fecha.isoformat(), "hora": "",
+                    "hora_fin": None, "dias": (fecha - hoy).days, "estado": estado,
+                    "fecha_followup": fu.isoformat(), "dias_followup": (fu - hoy).days,
+                    "quien": f.get("quien") or "", "cliente_id": f.get("cliente_id"),
+                    "clave": None if f.get("cliente_id") else f.get("lead_clave"),
+                    "marcas": [f["marca"]] if f.get("marca") else [], "actas": [], "meet_url": None,
+                    "modalidad": None, "lugar": None, "nota": f.get("nota") or "", "informe_id": f.get("informe_id"),
+                    "informes": []})
     return out
 
 

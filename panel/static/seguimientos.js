@@ -203,19 +203,25 @@ function cuandoReunion(f) {
 function chipFollowup(f) {
   if (f.estado === "reunion") return `<span class="sg-fu-chip azul">📅 Reunión ${esc(cuandoReunion(f))}</span>
     <span class="sg-fu-sub">Follow-up el ${esc(diaCorto(f.fecha_followup))}</span>`;
-  const reunion = `<span class="sg-fu-sub">Reunión: ${esc(cuandoReunion(f))}</span>`;
+  const reunion = `<span class="sg-fu-sub">${f.manual ? `Llamada: ${esc(f.dias === 0 ? "hoy" : f.dias === -1 ? "ayer" : diaCorto(f.fecha))}` : `Reunión: ${esc(cuandoReunion(f))}`}</span>`;
   if (f.estado === "hoy") return `<span class="sg-fu-chip ambar">📞 Follow-up hoy</span>${reunion}`;
   if (f.estado === "atrasado") return `<span class="sg-fu-chip rojo">📞 Follow-up atrasado · era el ${esc(diaCorto(f.fecha_followup))}</span>${reunion}`;
   return `<span class="sg-fu-chip">⏳ Follow-up el ${esc(diaCorto(f.fecha_followup))}${f.dias_followup === 1 ? " (mañana)" : ""}</span>${reunion}`;
 }
+// Los follow-ups creados a mano desde un informe (llamadas espontáneas) tienen id «m<n>». 30/11/2026.
+function urlFollowupHecho(id) {
+  const s = String(id);
+  return s.startsWith("m") ? `/api/trabajos-followups/manual/${s.slice(1)}/hecho?hecho=true` : `/api/trabajos-followups/${s}/hecho?hecho=true`;
+}
 function tarjetaFollowup(f) {
   const quien = f.quien || f.titulo;
   return `<article class="sg-card sg-fu ${f.estado}" style="--sg-color:#0ea5e9" draggable="true" data-mover-fu="${f.id}" title="Arrastrala a una columna de servicio para crearle el trabajo">
-    <a class="sg-fu-abrir" href="/calendario?evento=${f.id}&fecha=${f.fecha}" title="Abrir la reunión en el Calendario">
+    <a class="sg-fu-abrir" href="${f.manual ? (f.informe_id ? `/informes/${f.informe_id}` : "#") : `/calendario?evento=${f.id}&fecha=${f.fecha}`}" title="${f.manual ? "Abrir el informe desde el que se creó" : "Abrir la reunión en el Calendario"}">
       <div class="marca">${esc(quien)}</div>
       ${f.quien && f.titulo !== f.quien ? `<div class="cliente">${esc(f.titulo)}</div>` : ""}
       ${f.marcas.length ? `<div class="cliente">${esc(f.marcas.join(" · "))}</div>` : ""}
       ${chipFollowup(f)}
+      ${f.nota ? `<span class="sg-fu-sub">📝 ${esc(f.nota)}</span>` : ""}
     </a>
     ${(f.informes || []).length ? `<div class="sg-fu-inf">${f.informes.map((i) => `<a href="/informes/${i.id}${i.c ? `?c=${encodeURIComponent(i.c)}` : ""}" target="_blank" rel="noopener" title="Abrir el informe${i.marca ? ` de ${esc(i.marca)}` : ""}">📄 ${esc(i.nombre)}${i.marca && f.marcas.length !== 1 ? ` · ${esc(i.marca)}` : ""}</a>`).join("")}</div>` : ""}
     <div class="sg-fu-acc">
@@ -231,7 +237,7 @@ function columnaFollowups(s) {
   const pendientes = fu.filter((f) => f.estado === "hoy" || f.estado === "atrasado").length;
   return `<section class="sg-col" data-col="${s.id}" data-n="${fu.length}" style="--sg-color:${s.color}">
       <div class="sg-col-cab" draggable="true" title="Arrastrá para cambiar el orden de las columnas"><span class="agarre" aria-hidden="true">⠿</span><span class="punto" style="background:${s.color}"></span>${esc(s.nombre)}<span class="cant">${fu.length}</span></div>
-      <div class="sg-col-sub">Seguimiento 3 días después de cada reunión del Calendario${pendientes ? ` · <b>${pendientes} para hacer hoy</b>` : ""}</div>
+      <div class="sg-col-sub">Seguimiento 3 días después de cada reunión del Calendario o llamada cargada desde un informe${pendientes ? ` · <b>${pendientes} para hacer hoy</b>` : ""}</div>
       <div class="sg-cards">${fu.map(tarjetaFollowup).join("") || '<div class="sg-col-vacia">No hay reuniones agendadas</div>'}</div>
     </section>`;
 }
@@ -240,9 +246,9 @@ document.addEventListener("click", async (ev) => {
   if (!b) return;
   b.disabled = true;
   try {
-    await pedir(`/api/trabajos-followups/${b.dataset.fuHecho}/hecho?hecho=true`, { method: "POST" });
-    const id = Number(b.dataset.fuHecho);
-    sg.datos.followups = (sg.datos.followups || []).filter((f) => f.id !== id);
+    await pedir(urlFollowupHecho(b.dataset.fuHecho), { method: "POST" });
+    const id = String(b.dataset.fuHecho);
+    sg.datos.followups = (sg.datos.followups || []).filter((f) => String(f.id) !== id);
     pintar();
     mostrarAviso("Follow-up hecho: la tarjeta salió de la columna.");
   } catch (e) { b.disabled = false; mostrarAviso(`No se pudo marcar: ${e.message}`, "aviso"); }
@@ -269,7 +275,7 @@ document.addEventListener("dragstart", (ev) => {
     const t = sg.datos.trabajos.find((x) => x.id === Number(c.dataset.moverTrabajo));
     sg.carta = { tipo: "trabajo", id: t.id, servicio: t.servicio };
   } else {
-    sg.carta = { tipo: "fu", id: Number(c.dataset.moverFu) };
+    sg.carta = { tipo: "fu", id: c.dataset.moverFu };
   }
   ev.dataTransfer.effectAllowed = "move";
   ev.dataTransfer.setData("text/plain", "tarjeta");
@@ -310,7 +316,7 @@ document.addEventListener("drop", async (ev) => {
     } catch (e) { mostrarAviso(`No se pudo mover: ${e.message}`, "aviso"); }
     return;
   }
-  const f = (sg.datos.followups || []).find((x) => x.id === carta.id);
+  const f = (sg.datos.followups || []).find((x) => String(x.id) === String(carta.id));
   if (!f) return;
   abrirNuevo();
   $("n-servicio").value = destino.id;
@@ -1193,7 +1199,7 @@ async function crearTrabajo(ev) {
     $("n-guardar").disabled = true;
     const fu = body._fu; delete body._fu;
     const r = await pedir("/api/trabajos", { method: "POST", body });
-    if (fu) { try { await pedir(`/api/trabajos-followups/${fu}/hecho?hecho=true`, { method: "POST" }); } catch (_) {} }
+    if (fu) { try { await pedir(urlFollowupHecho(fu), { method: "POST" }); } catch (_) {} }
     sg.fuPendiente = null;
     $("modal-nuevo").close();
     await cargar();

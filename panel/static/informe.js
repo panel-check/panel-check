@@ -68,7 +68,7 @@
       <div><h2>${esc(titulo)} · ${esc(r.marca || "")}${ref && /^INFPR-\d+$/i.test(ref) ? ` · <span class="cl-tag">${esc(ref)}</span>` : ""}</h2>
         <div class="crm-gris">${r.cliente_id ? `Cliente: <a href="/clientes?cliente=${r.cliente_id}&ctab=informes">${esc(r.cliente_nombre || "#" + r.cliente_id)}</a> · `
           : r.lead_clave ? `Lead: <a href="/titular/${encodeURIComponent(r.lead_clave)}#informes">${esc(r.lead_nombre || r.lead_clave)}</a> · ` : ""}cargado ${esc(fmtFechaHora(r.generado_en))}${r.generado_por ? " por " + esc(r.generado_por) : ""}</div></div>
-      <div class="der">${r.compartir ? '<button type="button" class="cl-btn sec" id="inf-compartir" title="Copia el link con la vista previa para WhatsApp (marca y de quién es); el informe sigue pidiendo iniciar sesión">🔗 Copiar link para compartir</button>' : ""}${extra}<a class="cl-btn sec" href="/api/informes/${r.id}/json">Descargar JSON</a></div></div>`;
+      <div class="der">${r.cliente_id || r.lead_clave ? `<button type="button" class="cl-btn sec" id="inf-followup" data-informe="${r.id}" title="Después de una llamada (aunque no esté en el Calendario): crea la tarjeta en la columna Follow ups de Seguimientos, para el seguimiento 3 días después">📞 Crear follow-up</button>` : ""}${r.compartir ? '<button type="button" class="cl-btn sec" id="inf-compartir" title="Copia el link con la vista previa para WhatsApp (marca y de quién es); el informe sigue pidiendo iniciar sesión">🔗 Copiar link para compartir</button>' : ""}${extra}<a class="cl-btn sec" href="/api/informes/${r.id}/json">Descargar JSON</a></div></div>`;
   }
 
   function interno(r) {
@@ -405,4 +405,55 @@
     }
     conectarCompartir();
   })();
+})();
+
+
+// ── Follow-up desde el informe (30/11/2026) ──────────────────────────────────────────────────────────────────
+// Para las llamadas espontáneas con el cliente o el lead que no están en el Calendario: crea una tarjeta en la
+// columna Follow ups de Seguimientos (con la persona y la marca del informe), con el seguimiento 3 días después.
+(function () {
+  const dia = (iso) => { const [a, m, d] = iso.split("-").map(Number); return new Date(a, m - 1, d).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "numeric" }); };
+  const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  async function estado(b) {
+    try {
+      const r = await api(`/api/trabajos-followups/informe/${b.dataset.informe}`);
+      const p = (r.followups || [])[0];
+      if (p) { b.textContent = `📞 Follow-up el ${dia(p.fecha_followup)}`; b.title = "Ya hay un follow-up pendiente creado desde este informe (se ve en Seguimientos → Follow ups). Clic para crear otro."; }
+    } catch (e) { /* sin datos: queda el botón normal */ }
+  }
+  new MutationObserver(() => {
+    const b = document.getElementById("inf-followup");
+    if (b && !b.dataset.listo) { b.dataset.listo = "1"; estado(b); }
+  }).observe(document.body, { childList: true, subtree: true });
+
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("#inf-followup");
+    if (!b) return;
+    let dlg = document.getElementById("inf-fu-dlg");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "inf-fu-dlg";
+      dlg.className = "inf-fu-dlg";
+      document.body.appendChild(dlg);
+    }
+    dlg.innerHTML = `<form method="dialog" class="inf-fu-form">
+      <h3>📞 Crear follow-up</h3>
+      <p class="crm-gris">Aparece en <b>Seguimientos → Follow ups</b> con la persona y la marca de este informe. El seguimiento va 3 días después de la llamada (si cae en fin de semana, el lunes).</p>
+      <label>Día de la llamada <input type="date" id="inf-fu-fecha" value="${hoyIso()}" max="${hoyIso()}"></label>
+      <label>Nota (opcional) <textarea id="inf-fu-nota" rows="3" maxlength="2000" placeholder="Qué se habló, qué propuesta se le pasó…"></textarea></label>
+      <div class="inf-fu-acc"><button type="button" class="cl-btn sec" id="inf-fu-cancelar">Cancelar</button><button type="button" class="cl-btn" id="inf-fu-ok">Crear follow-up</button></div>
+    </form>`;
+    dlg.showModal();
+    dlg.querySelector("#inf-fu-cancelar").onclick = () => dlg.close();
+    dlg.querySelector("#inf-fu-ok").onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        const r = await api("/api/trabajos-followups", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ informe_id: Number(b.dataset.informe), fecha: dlg.querySelector("#inf-fu-fecha").value || null, nota: dlg.querySelector("#inf-fu-nota").value || null }) });
+        dlg.close();
+        b.textContent = `✓ Follow-up el ${dia(r.fecha_followup)}`;
+        mostrarAviso(`Follow-up creado para el ${dia(r.fecha_followup)}: está en Seguimientos → Follow ups.`);
+      } catch (err) { e.target.disabled = false; mostrarAviso(`No se pudo crear el follow-up (${err.message}).`, "aviso"); }
+    };
+  });
 })();

@@ -8,6 +8,14 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
 <link rel="stylesheet" href="/static/comun.css?v=nc1" />
 <style>
+  .inf-fu-dlg { border: 0; border-radius: 14px; padding: 0; width: min(440px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  .inf-fu-dlg::backdrop { background: rgba(15, 23, 42, .35); }
+  .inf-fu-form { padding: 20px 22px; display: grid; gap: 12px; }
+  .inf-fu-form h3 { margin: 0; font-size: 17px; }
+  .inf-fu-form p { margin: 0; font-size: 13px; }
+  .inf-fu-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+  .inf-fu-form input, .inf-fu-form textarea { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; }
+  .inf-fu-acc { display: flex; justify-content: flex-end; gap: 8px; }
   .contenido { max-width: 1100px; margin: 18px auto 60px; padding: 0 20px; }
   .inf-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
   .inf-barra h2 { font-size: 18px; margin: 0; color: #1f2430; }
@@ -116,6 +124,6 @@
 <div class="contenido" id="informe"><p class="crm-cargando">Cargando…</p></div>
 
 <script src="/static/comun.js?v=nc1"></script>
-<script src="/static/informe.js?v=fechas1"></script>
+<script src="/static/informe.js?v=fu1"></script>
 </body>
 </html>
