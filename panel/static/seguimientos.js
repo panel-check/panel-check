@@ -139,7 +139,8 @@ function tarjeta(t) {
     ? `<div class="sg-sigue" title="Próxima etapa"><span class="prox">Prox.</span>${esc(t.proxima_etapa)}</div>` : "";
   const extra = (t.actas_extra || []).length;
   const acta = t.acta_efectiva ? `<span class="acta" ${extra ? `title="También: ${esc(t.actas_extra.join(", "))}"` : ""}>Acta ${esc(t.acta_efectiva)}${extra ? ` +${extra}` : ""}</span>` : `<span class="acta">Sin acta</span>`;
-  return `<button type="button" class="sg-card ${t.estado === "cerrado" ? "cerrado" : ""}" data-id="${t.id}" style="--sg-color:${s.color}">
+  const movible = t.estado !== "cerrado" && t.servicio !== "vigilancia";
+  return `<button type="button" class="sg-card ${t.estado === "cerrado" ? "cerrado" : ""}" data-id="${t.id}" style="--sg-color:${s.color}" ${movible ? `draggable="true" data-mover-trabajo="${t.id}" title="Arrastrala a otra columna para cambiarle el servicio"` : ""}>
     <div class="marca">${esc(t.marca)}</div>
     <div class="cliente">${esc(t.cliente)}${t.sin_cargo ? ` <span class="sg-sin-cargo" title="Trámite sin cargo: no se cobró seña">Sin cargo</span>` : ""}${t.informe_sobre_nombre ? ` <span class="sg-sin-cargo sg-inf-av" title="Informe avanzado por ${esc(t.informe_sobre_nombre.toLowerCase())}: ${esc(t.informe_precio_texto)}, se descuenta si contrata el servicio completo">${esc(t.informe_sobre_nombre)} · ${esc(t.informe_precio_texto)}</span>` : ""}</div>
     ${t.nos_oponemos ? `<div class="sg-contra" title="Oposición que presentamos nosotros (sale de una alerta de vigilancia)">Nos oponemos a <b>${esc(t.contraparte || "marca nueva")}</b></div>` : ""}
@@ -209,7 +210,7 @@ function chipFollowup(f) {
 }
 function tarjetaFollowup(f) {
   const quien = f.quien || f.titulo;
-  return `<article class="sg-card sg-fu ${f.estado}" style="--sg-color:#0ea5e9">
+  return `<article class="sg-card sg-fu ${f.estado}" style="--sg-color:#0ea5e9" draggable="true" data-mover-fu="${f.id}" title="Arrastrala a una columna de servicio para crearle el trabajo">
     <a class="sg-fu-abrir" href="/calendario?evento=${f.id}&fecha=${f.fecha}" title="Abrir la reunión en el Calendario">
       <div class="marca">${esc(quien)}</div>
       ${f.quien && f.titulo !== f.quien ? `<div class="cliente">${esc(f.titulo)}</div>` : ""}
@@ -245,6 +246,96 @@ document.addEventListener("click", async (ev) => {
     pintar();
     mostrarAviso("Follow-up hecho: la tarjeta salió de la columna.");
   } catch (e) { b.disabled = false; mostrarAviso(`No se pudo marcar: ${e.message}`, "aviso"); }
+});
+
+// ── Mover tarjetas entre columnas arrastrándolas (30/11/2026) ───────────────────────────────────────────────
+// · Un trabajo a otra columna de servicio: le cambia el servicio (la etapa se mantiene si existe en el nuevo).
+// · Una tarjeta de Follow ups a una columna de servicio: abre «Nuevo trabajo» con el cliente (o el lead, que pasa a
+//   cliente al guardar), la marca, el acta y el servicio de esa columna; al guardar, el follow-up queda hecho.
+// No se puede soltar en Follow ups ni en Vigilancia marcaria (esas columnas se arman solas).
+function destinoDe(ev) {
+  return ev.target.closest?.(".sg-col, [data-soltar]");
+}
+function destinoValido(col) {
+  if (!sg.carta || !col) return false;
+  const id = col.dataset.col || col.dataset.soltar;
+  if (id === "followups" || id === "vigilancia") return false;
+  return !(sg.carta.tipo === "trabajo" && sg.carta.servicio === id);
+}
+document.addEventListener("dragstart", (ev) => {
+  const c = ev.target.closest?.("[data-mover-trabajo], [data-mover-fu]");
+  if (!c) return;
+  if (c.dataset.moverTrabajo) {
+    const t = sg.datos.trabajos.find((x) => x.id === Number(c.dataset.moverTrabajo));
+    sg.carta = { tipo: "trabajo", id: t.id, servicio: t.servicio };
+  } else {
+    sg.carta = { tipo: "fu", id: Number(c.dataset.moverFu) };
+  }
+  ev.dataTransfer.effectAllowed = "move";
+  ev.dataTransfer.setData("text/plain", "tarjeta");
+  c.classList.add("arrastrando");
+  // Barra arriba con todos los servicios (también los que hoy no tienen columna porque están vacíos)
+  const barra = $("sg-soltar");
+  barra.innerHTML = `<span>Soltala en:</span>${sg.datos.servicios.filter((s) => !s.virtual && s.id !== "vigilancia"
+    && !(sg.carta.tipo === "trabajo" && sg.carta.servicio === s.id))
+    .map((s) => `<span class="sg-soltar-op" data-soltar="${s.id}" style="--sg-color:${s.color}"><span class="punto"></span>${esc(s.nombre)}</span>`).join("")}`;
+  barra.hidden = false;
+});
+document.addEventListener("dragover", (ev) => {
+  if (!sg.carta) return;
+  const col = destinoDe(ev);
+  document.querySelectorAll(".destino-carta").forEach((x) => x !== col && x.classList.remove("destino-carta"));
+  if (!destinoValido(col)) return;
+  ev.preventDefault();
+  col.classList.add("destino-carta");
+});
+document.addEventListener("dragend", () => {
+  sg.carta = null;
+  $("sg-soltar").hidden = true;
+  document.querySelectorAll(".arrastrando, .destino-carta").forEach((x) => x.classList.remove("arrastrando", "destino-carta"));
+});
+document.addEventListener("drop", async (ev) => {
+  const carta = sg.carta, col = destinoDe(ev);
+  if (!carta || !destinoValido(col)) return;
+  ev.preventDefault();
+  sg.carta = null;
+  $("sg-soltar").hidden = true;
+  const destino = servicioDe(col.dataset.col || col.dataset.soltar);
+  if (carta.tipo === "trabajo") {
+    try {
+      await pedir(`/api/trabajos/${carta.id}`, { method: "PUT", body: { servicio: destino.id } });
+      await cargar();
+      mostrarAviso(`Pasó a «${destino.nombre}».${destino.es_informe_avanzado ? " Elegí en Datos si es por una vista o una oposición." : ""}`);
+      if (destino.es_informe_avanzado) abrirFicha(carta.id);
+    } catch (e) { mostrarAviso(`No se pudo mover: ${e.message}`, "aviso"); }
+    return;
+  }
+  const f = (sg.datos.followups || []).find((x) => x.id === carta.id);
+  if (!f) return;
+  abrirNuevo();
+  $("n-servicio").value = destino.id;
+  actualizarNotif();
+  $("n-marca").value = f.marcas[0] || "";
+  $("n-acta").value = f.actas[0] || "";
+  const inf = (f.informes || []).find((i) => i.tipo === "oposicion" || i.tipo === "vista");
+  if (inf && destino.es_informe_avanzado) $("n-sobre").value = inf.tipo;
+  const quien = f.quien || f.titulo;
+  if (f.cliente_id) {
+    $("n-cliente").value = `${quien} · #${f.cliente_id}`;
+    $("n-cliente-ayuda").textContent = "✓ Cliente de la reunión.";
+    $("n-cliente-ayuda").classList.add("ok");
+    sg.fuPendiente = { id: f.id };
+  } else if (f.clave) {
+    const texto = `${quien} (lead)`;
+    $("n-cliente").value = texto;
+    $("n-cliente-ayuda").textContent = "Es un lead: al guardar se pasa a cliente (con sus marcas a la cartera).";
+    $("n-cliente-ayuda").classList.add("ok");
+    sg.fuPendiente = { id: f.id, clave: f.clave, texto };
+  } else {
+    sg.fuPendiente = { id: f.id };
+    $("n-cliente-ayuda").textContent = "La reunión no tiene actas cargadas: elegí el cliente o crealo.";
+  }
+  $("n-marca").focus();
 });
 
 function columnaSimple(s, html, n, sub = "Más nuevos arriba") {
@@ -285,7 +376,8 @@ function pintar() {
     if (s.id === "followups") return columnaFollowups(s);
     const suyos = visibles.filter((t) => t.servicio === s.id);
     if (s.id === "vigilancia") return columnaVigilancia(s, suyos);
-    // Las columnas de servicios que no se usan no ocupan lugar (salvo que no haya nada cargado).
+    // Las columnas de servicios que no se usan no ocupan lugar (salvo que no haya nada cargado). Para mover una
+    // tarjeta a una de esas, mientras se arrastra aparece arriba una barra con todos los servicios.
     if (!suyos.length && (sg.filtro || sg.q || !todos.some((t) => t.servicio === s.id))) return "";
     const sub = s.plazo_desde === "contratacion" ? "Ordenado por entrega · 7 a 10 días desde el pago"
       : s.con_vencimiento ? `Ordenado por vencimiento · ${esc(s.plazo_texto)} desde la notificación` : "Más nuevos arriba";
@@ -982,6 +1074,7 @@ function clienteElegido() {
 function abrirNuevo() {
   const f = $("form-nuevo");
   f.reset();
+  sg.fuPendiente = null;
   $("n-error").hidden = true;
   $("n-servicio").innerHTML = sg.datos.servicios.filter((s) => !s.virtual).map((s) => `<option value="${s.id}">${esc(s.nombre)}</option>`).join("");
   $("n-contratacion").value = sg.datos.hoy;
@@ -1003,20 +1096,32 @@ function actualizarNotif() {
 
 async function crearTrabajo(ev) {
   ev.preventDefault();
-  const cliente_id = clienteElegido();
+  let cliente_id = clienteElegido();
   const err = $("n-error");
+  // Desde una tarjeta de Follow ups de un lead: se pasa a cliente recién al guardar (30/11/2026).
+  if (!cliente_id && sg.fuPendiente && sg.fuPendiente.clave && $("n-cliente").value === sg.fuPendiente.texto) {
+    try {
+      const r = await pedir(`/api/clientes/desde-lead?clave=${encodeURIComponent(sg.fuPendiente.clave)}`, { method: "POST" });
+      cliente_id = r.cliente.id;
+      $("n-cliente").value = `${r.cliente.nombre} · #${r.cliente.id}`;
+    } catch (e) { err.textContent = `No se pudo pasar el lead a cliente: ${e.message}`; err.hidden = false; return; }
+  }
   if (!cliente_id) { err.textContent = "Elegí el cliente de la lista (tiene que aparecer con su #número)."; err.hidden = false; return; }
   const body = {
     cliente_id, marca: $("n-marca").value, servicio: $("n-servicio").value,
     contratacion: $("n-contratacion").value || null,
     notificacion: servicioDe($("n-servicio").value).con_vencimiento ? ($("n-notificacion").value || null) : null,
     sin_cargo: servicioDe($("n-servicio").value).permite_sin_cargo ? $("n-sin-cargo").checked : false,
+    _fu: sg.fuPendiente ? sg.fuPendiente.id : null,
     informe_sobre: servicioDe($("n-servicio").value).es_informe_avanzado ? $("n-sobre").value : null,
     acta: $("n-acta").value || null, carpeta_drive: $("n-drive").value || null, notas: $("n-notas").value || null,
   };
   try {
     $("n-guardar").disabled = true;
+    const fu = body._fu; delete body._fu;
     const r = await pedir("/api/trabajos", { method: "POST", body });
+    if (fu) { try { await pedir(`/api/trabajos-followups/${fu}/hecho?hecho=true`, { method: "POST" }); } catch (_) {} }
+    sg.fuPendiente = null;
     $("modal-nuevo").close();
     await cargar();
     abrirFicha(r.trabajo.id);
