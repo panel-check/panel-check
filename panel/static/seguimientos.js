@@ -316,9 +316,9 @@ document.addEventListener("drop", async (ev) => {
   $("n-servicio").value = destino.id;
   actualizarNotif();
   $("n-marca").value = f.marcas[0] || "";
-  $("n-acta").value = f.actas[0] || "";
+  $("n-acta").value = (f.actas || []).join(", ");
   const inf = (f.informes || []).find((i) => i.tipo === "oposicion" || i.tipo === "vista");
-  if (inf && destino.es_informe_avanzado) $("n-sobre").value = inf.tipo;
+  if (inf && destino.es_informe_avanzado) { $("n-vistas").value = inf.tipo === "vista" ? 1 : 0; $("n-oposiciones").value = inf.tipo === "oposicion" ? 1 : 0; precioInforme(); }
   const quien = f.quien || f.titulo;
   if (f.cliente_id) {
     $("n-cliente").value = `${quien} · #${f.cliente_id}`;
@@ -735,13 +735,14 @@ function bloqueExpediente(d) {
 function bloqueDecisionInforme(d) {
   const t = d.trabajo;
   if (t.servicio !== "informe_avanzado" || t.estado === "cerrado") return "";
-  const b = (serv, txt) => `<button type="button" class="sg-btn sg-btn-mini ${serv === t.informe_sobre ? "" : "sg-btn-suave"}" data-convertir="${serv}">${txt}</button>`;
+  const principal = t.informe_oposiciones && !t.informe_vistas ? "oposicion" : t.informe_vistas && !t.informe_oposiciones ? "vista" : "";
+  const b = (serv, txt) => `<button type="button" class="sg-btn sg-btn-mini ${serv === principal ? "" : "sg-btn-suave"}" data-convertir="${serv}">${txt}</button>`;
   return `<div class="sg-bloque sg-decision"><h3>🧭 Qué decidió el cliente</h3>
     <p class="sg-exp-aviso">Al tocar una opción se crea ese trabajo en Seguimientos (con las actas${t.notificacion ? " y la notificación" : ""}) y este informe se cierra.
       ${t.informe_precio_texto ? `Queda anotado que pagó <b>${esc(t.informe_precio_texto)}</b> por el informe, para descontarlo del saldo.` : "Cargá en Datos si es por una vista o una oposición para que quede el monto a descontar."}</p>
     <div class="sg-escritos">
-      ${t.informe_sobre !== "oposicion" ? b("vista", "Contrata la respuesta de vista") : ""}
-      ${t.informe_sobre !== "vista" ? b("oposicion", "Contrata la negociación de la oposición") : ""}
+      ${t.informe_vistas || !t.informe_oposiciones ? b("vista", "Contrata la respuesta de vista") : ""}
+      ${t.informe_oposiciones || !t.informe_vistas ? b("oposicion", "Contrata la negociación de la oposición") : ""}
       ${b("registro", "Registra una marca nueva")}
       ${b("desistimiento", "Desiste")}
     </div></div>`;
@@ -975,11 +976,10 @@ function pintarFicha(d) {
       <div class="sg-bloque"><h3>Datos <span class="der sg-guardado" id="guardado">✓ Guardado</span></h3>
         <div class="sg-datos">
           <label>Servicio <select data-campo="servicio">${opServ}</select></label>
-          <label>Acta <input type="text" inputmode="numeric" data-campo="acta" value="${esc(t.acta || "")}" placeholder="${t.acta_auto ? esc(t.acta_efectiva) + " (sola)" : "Sin presentar"}" />${(t.actas_extra || []).length ? `<small class="sg-actas-extra">También: ${t.actas_extra.map(linkActa).join(", ")}</small>` : ""}</label>
+          <label>Acta <input type="text" data-campo="acta" title="Varias actas: separalas con coma" value="${esc(t.acta ? [t.acta, ...(t.actas_extra || [])].join(", ") : "")}" placeholder="${t.acta_auto ? esc(t.acta_efectiva) + " (sola)" : "Sin presentar"}" />${(t.actas_extra || []).length ? `<small class="sg-actas-extra">También: ${t.actas_extra.map(linkActa).join(", ")}</small>` : ""}</label>
           <label>Contratación <input type="date" data-campo="contratacion" value="${esc(t.contratacion || "")}" /></label>
-          ${s.es_informe_avanzado ? `<label>Es por <select data-campo="informe_sobre"><option value="">—</option>
-            <option value="vista" ${t.informe_sobre === "vista" ? "selected" : ""}>Una vista ($70.000)</option>
-            <option value="oposicion" ${t.informe_sobre === "oposicion" ? "selected" : ""}>Una oposición ($80.000)</option></select></label>` : ""}
+          ${s.es_informe_avanzado ? `<label>Vistas <input type="number" min="0" max="50" data-campo="informe_vistas" value="${t.informe_vistas ?? 0}" title="$70.000 cada una" /></label>
+            <label>Oposiciones <input type="number" min="0" max="50" data-campo="informe_oposiciones" value="${t.informe_oposiciones ?? 0}" title="$80.000 cada una" />${t.informe_precio_texto ? `<small>Total del informe: ${esc(t.informe_precio_texto)}</small>` : ""}</label>` : ""}
           ${s.permite_sin_cargo ? `<label class="sg-check"><input type="checkbox" data-campo="sin_cargo" ${t.sin_cargo ? "checked" : ""} /> Trámite sin cargo <small>(no se cobró seña)</small></label>` : ""}
           ${s.con_vencimiento ? `<label>Notificación <input type="date" data-campo="notificacion" value="${esc(t.notificacion || "")}" /></label>
           <label>Vencimiento <span class="calc">${t.vencimiento ? fecha(t.vencimiento, true) : "—"}</span></label>` : ""}
@@ -1110,6 +1110,16 @@ document.addEventListener("click", async (ev) => {
   } catch (e) { est.textContent = e.message; }
 });
 
+// Informe avanzado: total según cuántas vistas y oposiciones abarca ($70.000 / $80.000 cada una). 30/11/2026.
+function precioInforme() {
+  const v = Number($("n-vistas")?.value || 0), o = Number($("n-oposiciones")?.value || 0);
+  const total = v * 70000 + o * 80000;
+  if ($("n-precio-inf")) $("n-precio-inf").textContent = total
+    ? `Total: $${total.toLocaleString("es-AR")} ($70.000 por cada vista y $80.000 por cada oposición).`
+    : "Poné cuántas vistas y oposiciones abarca: $70.000 por cada vista y $80.000 por cada oposición.";
+}
+document.addEventListener("input", (ev) => { if (ev.target.id === "n-vistas" || ev.target.id === "n-oposiciones") precioInforme(); });
+
 function nuevoConCliente(id, nombre) {
   abrirNuevo();
   if (!id) return;
@@ -1145,6 +1155,7 @@ function actualizarNotif() {
   $("n-notif-label").hidden = !s.con_vencimiento;
   $("n-sin-cargo-label").hidden = !s.permite_sin_cargo;
   $("n-sobre-label").hidden = !s.es_informe_avanzado;
+  precioInforme();
 }
 
 async function crearTrabajo(ev) {
@@ -1166,7 +1177,8 @@ async function crearTrabajo(ev) {
     notificacion: servicioDe($("n-servicio").value).con_vencimiento ? ($("n-notificacion").value || null) : null,
     sin_cargo: servicioDe($("n-servicio").value).permite_sin_cargo ? $("n-sin-cargo").checked : false,
     _fu: sg.fuPendiente ? sg.fuPendiente.id : null,
-    informe_sobre: servicioDe($("n-servicio").value).es_informe_avanzado ? $("n-sobre").value : null,
+    ...(servicioDe($("n-servicio").value).es_informe_avanzado
+      ? { informe_vistas: Number($("n-vistas").value || 0), informe_oposiciones: Number($("n-oposiciones").value || 0) } : {}),
     acta: $("n-acta").value || null, carpeta_drive: $("n-drive").value || null, notas: $("n-notas").value || null,
   };
   try {
@@ -1258,7 +1270,7 @@ document.addEventListener("change", (ev) => {
   const campo = c.dataset.campo;
   const valor = c.type === "checkbox" ? c.checked : (c.value.trim() || null);
   // Los campos que cambian cálculos o el diseño de la ficha la redibujan; el resto no (así no se pierde el foco).
-  guardar({ [campo]: valor }, ["servicio", "notificacion", "acta", "contratacion", "carpeta_drive", "comprobante", "sin_cargo", "informe_sobre"].includes(campo));
+  guardar({ [campo]: valor }, ["servicio", "notificacion", "acta", "contratacion", "carpeta_drive", "comprobante", "sin_cargo", "informe_sobre", "informe_vistas", "informe_oposiciones"].includes(campo));
 });
 
 // ── ↻ Actualizar INPI desde la ficha del trabajo (27/11/2026): lo mismo que el botón de la ficha de la marca en
