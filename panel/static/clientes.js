@@ -1228,7 +1228,17 @@ async function cargarConsumoIA() {
   try {
     est.consumoIA = await api("/api/cartera/vigilancia/consumo-ia");
     $("vg-consumo-mes").textContent = `· ${usdFino(est.consumoIA.mes)} este mes`;
+    marcarProblemaIA(est.consumoIA.problema);
   } catch (e) { $("vg-consumo-mes").textContent = ""; }
+}
+
+function marcarProblemaIA(p) {
+  const b = $("vg-consumo-btn");
+  b.classList.toggle("vg-consumo-mal", !!p);
+  let aviso = $("vg-ia-problema");
+  if (!p) { if (aviso) aviso.remove(); return; }
+  if (!aviso) { aviso = document.createElement("div"); aviso.id = "vg-ia-problema"; aviso.className = "cl-caja vg-ia-problema"; b.parentNode.after(aviso); }
+  aviso.innerHTML = `⚠️ <strong>El juez con IA está frenado</strong> desde ${esc(fmtFechaHora(p.desde))}. ${esc(p.texto)} Se arregla solo en la próxima corrida que pueda llamar a la API.`;
 }
 
 async function pintarConsumoIA() {

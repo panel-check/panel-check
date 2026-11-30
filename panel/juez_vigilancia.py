@@ -173,9 +173,14 @@ class Uso:
                       + d["salida"] * p_out) / 1e6
         return round(total, 6)
 
-    def error(self):
+    def error(self, mensaje: str = ""):
         with self._l:
             self.errores += 1
+            p = problema_de(mensaje)
+            if p and not getattr(self, "problema", None):
+                self.problema = p
+
+    problema = None
 
     def resumen(self) -> dict:
         return {"llamadas_ia": self.llamadas, "tokens_entrada": self.entrada, "tokens_cache": self.cache,
@@ -215,7 +220,7 @@ def pedir(sistema: str, texto: str, modelo: str, max_tokens: int = 1200, uso: Us
             continue
         break
     if uso:
-        uso.error()
+        uso.error(ultimo)
     raise ErrorJuez(ultimo or "La API no respondió")
 
 
@@ -360,6 +365,47 @@ def costo_estimado(uso: Uso) -> float:
     """USD de la corrida, con el precio de cada modelo (desde el 13/11/2026; antes era una cota
     superior a precio de Sonnet)."""
     return round(uso.costo(), 4)
+
+
+def problema_de(mensaje: str):
+    """Errores de la API que frenan todo el juez hasta que alguien haga algo (no se arreglan reintentando)."""
+    m = (mensaje or "").lower()
+    if "credit" in m or "billing" in m or "saldo" in m:
+        return "sin_credito"
+    if "http 401" in m or "http 403" in m:
+        return "clave"
+    return None
+
+
+PROBLEMAS = {
+    "sin_credito": "La cuenta de Claude se quedó sin créditos: el juez no puede revisar las alertas (quedan ocultas como «Pendiente de IA»). Cargar saldo en platform.claude.com → Facturación.",
+    "clave": "La clave de la API de Claude no funciona (rechazada): el juez no puede revisar las alertas. Revisar ANTHROPIC_API_KEY en Railway y en GitHub.",
+}
+
+
+def guardar_problema(cur, uso) -> str:
+    """Deja anotado en vigilancia_config si la última corrida chocó con «sin créditos» o «clave»; lo borra si anduvo."""
+    p = getattr(uso, "problema", None)
+    if p:
+        cur.execute("""INSERT INTO vigilancia_config (clave, valor) VALUES ('ia_problema', %s)
+                       ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor""",
+                    (json.dumps({"tipo": p, "desde": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                 "texto": PROBLEMAS[p]}),))
+    elif uso and uso.llamadas:
+        cur.execute("DELETE FROM vigilancia_config WHERE clave = 'ia_problema'")
+    return p
+
+
+def leer_problema(cur):
+    cur.execute("SELECT valor FROM vigilancia_config WHERE clave = 'ia_problema'")
+    r = cur.fetchone()
+    if not r:
+        return None
+    v = r["valor"] if isinstance(r, dict) else r[0]
+    try:
+        return json.loads(v)
+    except ValueError:
+        return None
 
 
 # ── Consumo de IA guardado (Vigilancia → «💲 Consumo IA») ──────────────

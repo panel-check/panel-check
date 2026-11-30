@@ -537,6 +537,7 @@ def comparar(conn, hoy=None, log=print, limite_filas=None) -> dict:
             juez.importar_corridas_viejas(cur)
             juez.registrar_consumo(cur, "vigilancia", uso,
                                    f"{stats['juzgadas']} alertas juzgadas, {stats['descartadas_ia']} descartadas")
+            stats["problema_ia"] = juez.guardar_problema(cur, uso)
         conn.commit()
     except Exception as e:  # noqa: BLE001  (no frena la corrida)
         conn.rollback()

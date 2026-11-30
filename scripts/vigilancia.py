@@ -36,6 +36,7 @@ import psycopg2
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "panel"))
 import cartera  # noqa: E402
 import vigilancia_core  # noqa: E402
+import juez_vigilancia as juez  # noqa: E402
 
 from registro import registrar  # noqa: E402
 
@@ -56,6 +57,19 @@ def avisar_altas_por_telegram(conn):
         print(f"Telegram: {n} alerta(s) ALTA avisada(s).")
     except Exception as ex:  # noqa: BLE001
         print(f"::warning::Telegram: no se pudieron avisar las alertas ALTAS ({type(ex).__name__}: {ex})")
+
+
+def avisar_problema_ia(st: dict, conn) -> None:
+    """Si el juez chocó con «sin créditos» o «clave rechazada», avisa por Telegram (tema Vigilancia)."""
+    p = st.get("problema_ia")
+    if not p:
+        return
+    print(f"::warning::Juez con IA frenado: {p}")
+    try:
+        import telegram_avisos
+        telegram_avisos.enviar("⚠️ <b>Vigilancia marcaria</b>: " + juez.PROBLEMAS[p], tema="vigilancia", conn=conn)
+    except Exception as ex:  # noqa: BLE001
+        print(f"::warning::Telegram: no se pudo avisar el problema del juez ({type(ex).__name__})")
 
 
 def main():
@@ -96,6 +110,7 @@ def main():
             "consultas_productos_inpi": st.get("consultas_productos_inpi", 0),
         }, conn)
         avisar_altas_por_telegram(conn)
+        avisar_problema_ia(st, conn)
     finally:
         conn.close()
 

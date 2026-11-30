@@ -1229,6 +1229,7 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                 cur.execute("""SELECT fecha, origen, detalle, llamadas, errores, costo_usd, estimado FROM ia_consumo
                                WHERE origen = 'vigilancia' ORDER BY fecha DESC LIMIT 15""")
                 corridas = cur.fetchall()
+                problema = juez.leer_problema(cur)
         num = lambda v: float(v or 0)  # noqa: E731
         for lista in (por_origen, por_mes, por_dia, corridas):
             for f in lista:
@@ -1238,7 +1239,7 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
         return {"mes": num(tot["mes"]), "mes_anterior": num(tot["mes_anterior"]), "ultimas_24h": num(tot["ultimas_24h"]),
                 "total": num(tot["total"]), "total_estimado": num(tot["total_estimado"]), "llamadas": int(tot["llamadas"] or 0),
                 "desde": tot["desde"], "por_origen": por_origen, "por_mes": por_mes, "por_dia": por_dia,
-                "corridas": corridas, "precios": juez.PRECIOS}
+                "corridas": corridas, "precios": juez.PRECIOS, "problema": problema}
 
     class AjusteConsumo(BaseModel):
         total_usd: float
