@@ -540,6 +540,17 @@ class TomaIntervencion(unittest.TestCase):
         r = tc.resumen_informe_avanzado({"informe_vistas": 0, "informe_oposiciones": 3})
         self.assertEqual((r["informe_sobre_nombre"], r["informe_precio_texto"]), ("3 oposiciones", "$240.000"))
 
+    def test_actas_faltantes_mismo_nombre(self):
+        t = {"servicio": "informe_avanzado", "marca": "ITERRA", "acta": "4801987", "actas_extra": None}
+        cands = [{"acta": "4801987", "denominacion": "ITERRA", "tuvo_oposicion": True},
+                 {"acta": "4801988", "denominacion": "Iterra", "tuvo_oposicion": True, "clase": 9},
+                 {"acta": "4801989", "denominacion": "ITERRA"},                       # sin problema: no
+                 {"acta": "4700000", "denominacion": "OTRA", "tuvo_vista": True}]     # otro nombre: no
+        self.assertEqual([c["acta"] for c in tc.actas_faltantes(t, cands)], ["4801988"])
+        self.assertEqual(tc.actas_faltantes({**t, "servicio": "vista"}, cands), [])  # en vista solo las con vista
+        el, motivo, _ = tc.elegir_actas_conflicto({"servicio": "informe_avanzado", "marca": "ITERRA"}, cands)
+        self.assertEqual([c["acta"] for c in el], ["4801987", "4801988"])
+
     def test_etapa_automatica(self):
         for sid in tc.SERVICIOS_TOMA:
             s = tc.POR_ID[sid]

@@ -734,7 +734,8 @@ def texto_deteccion(elegida, evaluadas, origen) -> str:
 #   1. las que tienen el mismo nombre de marca que el trabajo (pueden ser varias: una por clase) → todas;
 #   2. si ninguna tiene el mismo nombre pero el cliente tiene UNA sola acta con ese problema → esa;
 #   3. si hay varias y ninguna coincide en nombre, no se asigna: la ficha las muestra para elegir.
-SERVICIOS_CON_CONFLICTO = {"vista": "vista", "oposicion": "oposicion"}
+SERVICIOS_CON_CONFLICTO = {"vista": "vista", "oposicion": "oposicion", "informe_avanzado": "cualquiera"}
+# (informe avanzado, 30/11/2026: sus actas son las del cliente con vista u oposición, cualquiera de las dos)
 
 
 VENTANA_OPOSICION_DIAS = 30   # para oponerse a una marca publicada (Art. 13, Ley 22.362)
@@ -753,7 +754,29 @@ def es_del_tipo(cand, sid) -> bool:
         return bool(cand.get("tuvo_vista")) or (cand.get("fuente") == "cartera" and bool(cand.get("tuvo_oposicion")))
     if tipo == "oposicion":
         return bool(cand.get("tuvo_oposicion"))
+    if tipo == "cualquiera":
+        return bool(cand.get("tuvo_vista")) or bool(cand.get("tuvo_oposicion"))
     return False
+
+
+def que_problema(sid) -> str:
+    return "vista" if sid == "vista" else "oposición" if sid == "oposicion" else "vista u oposición"
+
+
+def actas_faltantes(trabajo, candidatas):
+    """Con el acta ya cargada (30/11/2026): las otras solicitudes del cliente con el mismo nombre de marca y el
+    mismo problema (vista u oposición) que todavía no están en el trabajo. Así, si el lead tenía dos clases con
+    oposición y se cargó una, la otra se suma sola."""
+    sid = trabajo.get("servicio")
+    nombre = comparable(trabajo.get("marca"))
+    ya = {a for a in [trabajo.get("acta"), *(trabajo.get("actas_extra") or [])] if a}
+    out, vistas = [], set()
+    for c in sorted(candidatas, key=lambda c: str(c.get("acta"))):
+        a = c.get("acta")
+        if a and a not in ya and a not in vistas and es_del_tipo(c, sid) and nombre and comparable(c.get("denominacion")) == nombre:
+            vistas.add(a)
+            out.append(c)
+    return out
 
 
 def fusionar_solicitudes(filas):
@@ -827,19 +850,20 @@ def elegir_actas_conflicto(trabajo, candidatas):
     if mismas:
         return mismas, "mismo nombre de marca", del_tipo
     if len(del_tipo) == 1:
-        return del_tipo, "única acta del cliente con " + ("vista" if sid == "vista" else "oposición"), del_tipo
+        return del_tipo, "única acta del cliente con " + que_problema(sid), del_tipo
     return [], None, del_tipo
 
 
 def notificacion_de(actas, sid):
     """Fecha de notificación más temprana que el panel ya leyó del INPI (para calcular el vencimiento)."""
-    campo = "vista_fecha_notificacion" if sid == "vista" else "oposicion_fecha_notificacion"
-    fechas = sorted(f for f in (a_fecha(a.get(campo)) for a in actas) if f)
+    campos = (["vista_fecha_notificacion"] if sid == "vista" else ["oposicion_fecha_notificacion"] if sid == "oposicion"
+              else ["vista_fecha_notificacion", "oposicion_fecha_notificacion"])
+    fechas = sorted(f for f in (a_fecha(a.get(c)) for a in actas for c in campos) if f)
     return fechas[0] if fechas else None
 
 
 def texto_conflicto(elegidas, motivo, sid, notif=None) -> str:
-    que = "vista" if sid == "vista" else "oposición"
+    que = que_problema(sid)
     actas = ", ".join(c["acta"] + (f" (cl. {c['clase']})" if c.get("clase") else "") for c in elegidas)
     texto = (f"Acta {actas} detectada sola: es la del cliente con {que} ({motivo})." if len(elegidas) == 1 else
              f"Actas {actas} detectadas solas: son las del cliente con {que} ({motivo}).")

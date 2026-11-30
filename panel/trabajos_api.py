@@ -492,7 +492,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
           si otra solicitud del mismo nombre lo tiene, pasa a ser el acta principal y la anterior queda en
           «También»."""
         # (las oposiciones que presentamos nosotros, creadas desde una alerta, no: su acta es la marca del cliente)
-        cond = ("t.estado = 'activo' AND t.servicio IN ('vista', 'oposicion') AND t.alerta_id IS NULL"
+        cond = ("t.estado = 'activo' AND t.servicio IN ('vista', 'oposicion', 'informe_avanzado') AND t.alerta_id IS NULL"
                 + (" AND t.id = %s" if solo_id else ""))
         cur.execute(f"SELECT t.id, t.marca, t.servicio, t.notificacion, t.acta, t.actas_extra, t.cliente_id, c.nombre, c.cuit "
                     f"FROM trabajos t JOIN clientes c ON c.id = t.cliente_id WHERE {cond}", (solo_id,) if solo_id else None)
@@ -507,7 +507,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                     otras = [a for a in [t["acta"], *(t["actas_extra"] or [])] if a not in {c["acta"] for c in elegidas}]
                     extra = [c["acta"] for c in elegidas[1:]] + otras
                     notif = tc.notificacion_de(elegidas, t["servicio"])
-                    que = "vista" if t["servicio"] == "vista" else "oposición"
+                    que = tc.que_problema(t["servicio"])
                     texto = (f"Acta principal cambiada sola a {elegidas[0]['acta']}: es la solicitud de «{t['marca']}» con {que}. "
                              f"La {t['acta']} queda entre las otras solicitudes de la marca.")
                     cur.execute("UPDATE trabajos SET acta = %s, actas_extra = %s, notificacion = COALESCE(notificacion, %s), "
@@ -517,6 +517,21 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                         cur.execute("INSERT INTO trabajos_bitacora (trabajo_id, fecha, texto, usuario) VALUES (%s, %s, %s, 'sistema')",
                                     (t["id"], tc.hoy_ar(), texto))
                         _a_cartera(cur, t["cliente_id"], elegidas[0]["acta"], t["marca"], "sistema")
+                else:
+                    # 30/11/2026: las otras solicitudes de la misma marca con el mismo problema se suman solas
+                    faltan = tc.actas_faltantes(t, sol)
+                    if faltan:
+                        extra = list(t["actas_extra"] or []) + [c["acta"] for c in faltan]
+                        cur.execute("UPDATE trabajos SET actas_extra = %s, modificado_en = now(), modificado_por = 'sistema' "
+                                    "WHERE id = %s AND actas_extra IS NOT DISTINCT FROM %s", (extra, t["id"], t["actas_extra"]))
+                        if cur.rowcount:
+                            lista = ", ".join(c["acta"] + (f" (cl. {c['clase']})" if c.get("clase") else "") for c in faltan)
+                            texto = (f"Acta{'s' if len(faltan) > 1 else ''} {lista} sumada{'s' if len(faltan) > 1 else ''} sola{'s' if len(faltan) > 1 else ''}: "
+                                     f"{'son' if len(faltan) > 1 else 'es'} de «{t['marca']}» y también {'tienen' if len(faltan) > 1 else 'tiene'} {tc.que_problema(t['servicio'])}.")
+                            cur.execute("INSERT INTO trabajos_bitacora (trabajo_id, fecha, texto, usuario) VALUES (%s, %s, %s, 'sistema')",
+                                        (t["id"], tc.hoy_ar(), texto))
+                            for c in faltan:
+                                _a_cartera(cur, t["cliente_id"], c["acta"], t["marca"], "sistema")
                 res[t["id"]] = (elegidas, del_tipo, texto)
                 continue
             if elegidas:
@@ -897,6 +912,13 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                 [campos[c] for c in cols] + [usuario, usuario])
             tid = cur.fetchone()["id"]
             conn.commit()
+            if campos["servicio"] in tc.SERVICIOS_CON_CONFLICTO:
+                try:   # 30/11/2026: al crear, se cargan (o completan) solas las actas con vista u oposición
+                    _detectar_conflictos(cur, solo_id=tid)
+                    conn.commit()
+                except Exception as e:
+                    conn.rollback()
+                    print(f"[seguimientos] actas del trabajo {tid}: {e}")
             if campos["servicio"] == "desistimiento" and not campos.get("acta"):
                 try:   # la marca ya existe: el acta se busca al momento entre las solicitudes del cliente
                     _detectar_desistimientos(cur, solo_id=tid)
@@ -994,7 +1016,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             if t["servicio"] in tc.SERVICIOS_CON_CONFLICTO:
                 elegidas, del_tipo, texto = _detectar_conflictos(cur, solo_id=tid).get(tid, ([], [], None))
                 conn.commit()
-                que = "vista" if t["servicio"] == "vista" else "oposición"
+                que = tc.que_problema(t["servicio"])
                 cands = [{"acta": c["acta"], "denominacion": c.get("denominacion"), "titular": c.get("titular"),
                           "clase": c.get("clase"), "estado": f"con {que}", "fuente": c.get("fuente"),
                           "segura": c in elegidas} for c in del_tipo]
