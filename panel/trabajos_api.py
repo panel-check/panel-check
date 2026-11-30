@@ -857,6 +857,25 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                     import cartera
                     marca = dict(marca)
                     marca["boletin"] = cartera.boletin_publicacion(marca.pop("grilla_claves", None))
+                # Las otras actas del trabajo (30/11/2026, ITERRA: clase 35 y 42), con sus datos del INPI.
+                otras_actas = [str(a) for a in (t.get("actas_extra") or []) if a and str(a) != str(t["acta_efectiva"])]
+                marcas_extra = []
+                if otras_actas:
+                    import cartera
+                    cur.execute(
+                        """SELECT acta, denominacion, tipo, clase, titular, fecha_presentacion, fecha_publicacion,
+                                  estado_tramite, fecha_concesion, numero_disposicion, fecha_vencimiento_marca,
+                                  tuvo_oposicion, detalle_oposicion, ultimo_movimiento, ultimo_movimiento_fecha,
+                                  consultado_en, agente, grilla_claves
+                           FROM cartera_marcas WHERE acta = ANY(%s)""", (otras_actas,))
+                    leidas = {str(r["acta"]): dict(r) for r in cur.fetchall()}
+                    for a in otras_actas:
+                        r = leidas.get(a)
+                        if r:
+                            r["boletin"] = cartera.boletin_publicacion(r.pop("grilla_claves", None))
+                            r["en_cartera"] = True
+                            r["para_copiar"] = tc.texto_solicitud(t.get("marca") or r.get("denominacion"), r)
+                        marcas_extra.append(r or {"acta": a, "en_cartera": False})
                 # Las novedades de todas las actas del trabajo (la principal y las extra), con el acta a la vista
                 # cuando hay más de una; los dictámenes y resoluciones van resaltados (27/11/2026).
                 actas_t = [str(a) for a in [t["acta_efectiva"], *(t.get("actas_extra") or [])] if a]
@@ -874,7 +893,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                         novs.append(n)
                 novs.sort(key=lambda n: n["detectado_en"], reverse=True)
                 expediente = {"acta": t["acta_efectiva"], "automatica": bool(t.get("acta_auto")),
-                              "en_cartera": bool(marca), "marca": marca,
+                              "en_cartera": bool(marca), "marca": marca, "marcas_extra": marcas_extra,
                               "novedades": novs[:40],
                               # «MÁS (clase 36, acta 4790681, MIXTA)», para el botón de copiar al lado del acta
                               "para_copiar": tc.texto_solicitud(t.get("marca") or (marca or {}).get("denominacion"),
