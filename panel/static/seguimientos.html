@@ -91,11 +91,14 @@
       <label>Contratación <input type="date" id="n-contratacion" /></label>
       <label id="n-notif-label">Notificación <input type="date" id="n-notificacion" /></label>
     </div>
-    <label id="n-sobre-label" hidden>Es por <select id="n-sobre">
-      <option value="vista">Una vista ($70.000)</option><option value="oposicion">Una oposición ($80.000)</option></select>
-      <small class="sg-ayuda-campo">Se entrega en 7 a 10 días desde el pago (la fecha de Contratación). Si después contrata el servicio completo, se descuenta del saldo.</small></label>
+    <div id="n-sobre-label" hidden>
+      <div class="sg-crear-fila"><label>Vistas <input type="number" id="n-vistas" min="0" max="50" value="1" /></label>
+        <label>Oposiciones <input type="number" id="n-oposiciones" min="0" max="50" value="0" /></label></div>
+      <small class="sg-ayuda-campo" id="n-precio-inf">$70.000 por cada vista y $80.000 por cada oposición.</small>
+      <small class="sg-ayuda-campo">Se entrega en 7 a 10 días desde el pago (la fecha de Contratación). Si después contrata el servicio completo, se descuenta del saldo.</small>
+    </div>
     <label class="sg-check" id="n-sin-cargo-label" hidden><input type="checkbox" id="n-sin-cargo" /> Trámite sin cargo <small>(no se cobra seña)</small></label>
-    <label>Acta (si ya se presentó) <input type="text" id="n-acta" inputmode="numeric" placeholder="Opcional" /></label>
+    <label>Acta (si ya se presentó) <input type="text" id="n-acta" placeholder="Opcional · varias, separadas por coma" /></label>
     <label>Carpeta de Drive <input type="url" id="n-drive" placeholder="https://drive.google.com/…" /></label>
     <label>Notas <textarea id="n-notas" rows="2"></textarea></label>
     <p class="sg-error" id="n-error" hidden></p>
@@ -109,6 +112,6 @@
 <script src="/static/comun.js?v=nc1"></script>
 <script src="/static/plantillas.js?v=pl4"></script>
 <script src="/static/escritos.js?v=es1"></script>
-<script src="/static/seguimientos.js?v=sg44"></script>
+<script src="/static/seguimientos.js?v=sg45"></script>
 </body>
 </html>

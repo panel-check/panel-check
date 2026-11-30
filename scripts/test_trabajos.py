@@ -532,6 +532,14 @@ class TomaIntervencion(unittest.TestCase):
         t = tc.completar({"servicio": "informe_avanzado", "etapa": 1, "estado": "activo", "contratacion": "2026-11-10"}, hoy)
         self.assertEqual(t["alerta"]["texto"], "Entrega atrasada 10 días")
 
+    def test_informe_avanzado_varias(self):
+        r = tc.resumen_informe_avanzado({"informe_vistas": 2, "informe_oposiciones": 1})
+        self.assertEqual((r["informe_sobre_nombre"], r["informe_precio_texto"]), ("2 vistas + 1 oposición", "$220.000"))
+        r = tc.resumen_informe_avanzado({"informe_sobre": "oposicion"})          # trabajos viejos
+        self.assertEqual((r["informe_sobre_nombre"], r["informe_precio_texto"], r["informe_oposiciones"]), ("Oposición", "$80.000", 1))
+        r = tc.resumen_informe_avanzado({"informe_vistas": 0, "informe_oposiciones": 3})
+        self.assertEqual((r["informe_sobre_nombre"], r["informe_precio_texto"]), ("3 oposiciones", "$240.000"))
+
     def test_etapa_automatica(self):
         for sid in tc.SERVICIOS_TOMA:
             s = tc.POR_ID[sid]

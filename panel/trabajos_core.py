@@ -77,6 +77,31 @@ INFORME_SOBRE = {
 
 def precio_texto(n):
     return "$" + f"{int(n):,}".replace(",", ".")
+
+
+def cantidades_informe(t):
+    """Cuántas vistas y oposiciones abarca un informe avanzado (30/11/2026: puede ser más de una de cada una).
+    Los trabajos viejos solo tenían «informe_sobre» (una sola)."""
+    v, o = t.get("informe_vistas"), t.get("informe_oposiciones")
+    if v is None and o is None:
+        sobre = t.get("informe_sobre")
+        return (1 if sobre == "vista" else 0), (1 if sobre == "oposicion" else 0)
+    return int(v or 0), int(o or 0)
+
+
+def resumen_informe_avanzado(t):
+    """Texto y precio de un informe avanzado: $70.000 por cada vista y $80.000 por cada oposición."""
+    v, o = cantidades_informe(t)
+    partes = ([f"{v} vista{'s' if v != 1 else ''}"] if v else []) + ([f"{o} oposici{'ones' if o != 1 else 'ón'}"] if o else [])
+    if not partes:
+        return {"informe_vistas": v, "informe_oposiciones": o, "informe_sobre_nombre": None,
+                "informe_precio": None, "informe_precio_texto": None}
+    precio = v * INFORME_SOBRE["vista"]["precio"] + o * INFORME_SOBRE["oposicion"]["precio"]
+    nombre = " + ".join(partes)
+    if v + o == 1:
+        nombre = "Vista" if v else "Oposición"
+    return {"informe_vistas": v, "informe_oposiciones": o, "informe_sobre_nombre": nombre,
+            "informe_precio": precio, "informe_precio_texto": precio_texto(precio)}
 ESTADOS = ("activo", "cerrado")
 
 
@@ -344,10 +369,7 @@ def completar(t, hoy=None):
     t["alerta"] = alerta(t.get("servicio"), t.get("notificacion"), t.get("estado") or "activo", hoy, etapa,
                          presentar, nos_oponemos, t.get("contratacion"))
     if t.get("servicio") == "informe_avanzado":
-        sobre = INFORME_SOBRE.get(t.get("informe_sobre") or "")
-        t["informe_sobre_nombre"] = sobre["nombre"] if sobre else None
-        t["informe_precio"] = sobre["precio"] if sobre else None
-        t["informe_precio_texto"] = precio_texto(sobre["precio"]) if sobre else None
+        t.update(resumen_informe_avanzado(t))
     return t
 
 
@@ -392,6 +414,9 @@ TABLAS = [
     # Informe avanzado (30/11/2026): si es por una vista o por una oposición (define el precio y a qué lleva),
     # y de qué informe avanzado viene un trabajo (para descontar lo que ya pagó).
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS informe_sobre TEXT",
+    # 30/11/2026: un informe avanzado puede abarcar varias vistas y/u oposiciones ($70.000 / $80.000 cada una)
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS informe_vistas INTEGER",
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS informe_oposiciones INTEGER",
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS viene_de INTEGER REFERENCES trabajos(id) ON DELETE SET NULL",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_trabajos_alerta ON trabajos(alerta_id) WHERE alerta_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_trabajos_estado ON trabajos(estado)",

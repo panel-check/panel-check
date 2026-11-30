@@ -65,6 +65,8 @@ class TrabajoNuevo(BaseModel):
     responsable: Optional[str] = None
     sin_cargo: Optional[bool] = None
     informe_sobre: Optional[str] = None
+    informe_vistas: Optional[int] = None
+    informe_oposiciones: Optional[int] = None
 
 
 class TrabajoCambios(BaseModel):
@@ -82,6 +84,8 @@ class TrabajoCambios(BaseModel):
     responsable: Optional[str] = None
     sin_cargo: Optional[bool] = None
     informe_sobre: Optional[str] = None
+    informe_vistas: Optional[int] = None
+    informe_oposiciones: Optional[int] = None
 
 
 class OrdenColumnas(BaseModel):
@@ -147,7 +151,11 @@ def _campos(body, parcial):
         if k in enviados:
             out[k] = _fecha(getattr(body, k), k)
     if "acta" in enviados:
-        out["acta"] = _acta(body.acta)
+        # Se pueden cargar varias actas separadas por coma o espacio (30/11/2026): la primera va a «acta» y las
+        # demás a «actas_extra» (por ejemplo, un informe avanzado o una oposición que abarca varias clases).
+        actas = list(dict.fromkeys(_acta(a) for a in re.split(r"[,;\s/]+", body.acta or "") if re.sub(r"\D", "", a)))
+        out["acta"] = actas[0] if actas else None
+        out["actas_extra"] = actas[1:] or None
     for k in ("carpeta_drive", "comprobante"):
         if k in enviados:
             out[k] = _url(getattr(body, k))
@@ -161,6 +169,12 @@ def _campos(body, parcial):
         if body.informe_sobre and body.informe_sobre not in tc.INFORME_SOBRE:
             raise HTTPException(status_code=400, detail="El informe avanzado es por una vista o por una oposición")
         out["informe_sobre"] = body.informe_sobre or None
+    for k in ("informe_vistas", "informe_oposiciones"):
+        if k in enviados and getattr(body, k) is not None:
+            n = int(getattr(body, k))
+            if not 0 <= n <= 50:
+                raise HTTPException(status_code=400, detail="Cantidad inválida")
+            out[k] = n
     return out
 
 
@@ -911,6 +925,10 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                 raise HTTPException(status_code=400, detail="Falta el nombre de la marca nueva")
             nuevo = tc.servicio(body.servicio)
             precio = t.get("informe_precio_texto")
+            if body.servicio == "vista" and t.get("informe_oposiciones"):
+                precio = tc.precio_texto(t["informe_vistas"] * tc.INFORME_SOBRE["vista"]["precio"]) + " de las vistas" if t.get("informe_vistas") else precio
+            elif body.servicio == "oposicion" and t.get("informe_vistas"):
+                precio = tc.precio_texto(t["informe_oposiciones"] * tc.INFORME_SOBRE["oposicion"]["precio"]) + " de las oposiciones" if t.get("informe_oposiciones") else precio
             nota = (f"Viene del Informe avanzado de {t['marca']}" + (f" (pagó {precio})" if precio else "")
                     + ": descontar del saldo del servicio.")
             mismo_caso = body.servicio in ("vista", "oposicion", "desistimiento")
@@ -941,8 +959,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
         if "estado" in campos:
             sets.append("cerrado_en = CASE WHEN %s = 'cerrado' THEN now() ELSE NULL END")
             extra.append(campos["estado"])
-        if "acta" in campos and not campos["acta"]:
-            sets.append("actas_extra = NULL")   # se borró el acta: también las otras que se habían detectado
+        # (si se borra el acta, actas_extra también queda vacía: viene en `campos`)
         if campos.get("acta") and "etapa" not in campos:
             # Se cargó el acta: si era un registro todavía sin presentar, pasa a «Marca publicada».
             sets.append("etapa = CASE WHEN servicio = 'registro' AND etapa < %s THEN %s ELSE etapa END")
