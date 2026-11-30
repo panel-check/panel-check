@@ -215,6 +215,9 @@ def armar_pendientes(conexion, limite: int = TANDA, log=print) -> dict:
                     if getattr(conn, "get_transaction_status", lambda: 0)() == 3:  # transacción rota (error de base)
                         conn.rollback()
                     stats["error"] = str(e)
+                    if juez.problema_de(str(e)):
+                        conn.commit()  # lo gastado queda registrado
+                        break  # sin créditos o clave rechazada: no es culpa de la marca, no cuenta como intento
                     # Se anota la falla (y queda guardado lo que se gastó): no se vuelve a pedir enseguida.
                     cur.execute("UPDATE cartera_marcas SET conceptos_error = %s, conceptos_error_en = now(), "
                                 "conceptos_intentos = COALESCE(conceptos_intentos, 0) + 1 WHERE acta = %s",
@@ -270,6 +273,20 @@ def rearmar_nombres_propios_una_vez(conexion, log=print) -> int:
     return n
 
 
+def _destrabar_fallas_por_credito(conexion) -> None:
+    """Las marcas que «fallaron» porque la cuenta no tenía saldo o la clave no andaba no tienen nada
+    raro: se les borra la falla para que se armen en la próxima pasada."""
+    try:
+        with conexion() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""UPDATE cartera_marcas SET conceptos_error = NULL, conceptos_error_en = NULL, conceptos_intentos = 0
+                               WHERE conceptos_error ILIKE '%%credit%%' OR conceptos_error ILIKE '%%HTTP 401%%'
+                                  OR conceptos_error ILIKE '%%HTTP 403%%'""")
+            conn.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"[conceptos] no se pudieron destrabar las fallas por crédito: {e}", flush=True)
+
+
 def iniciar(conexion):
     """Prende el hilo que arma las listas que faltan. Sin IA no hace nada."""
     if not disponible():
@@ -283,6 +300,7 @@ def iniciar(conexion):
 
     def bucle():
         time.sleep(120)
+        _destrabar_fallas_por_credito(conexion)
         while True:
             try:
                 armar_pendientes(conexion, log=lambda t: print(t, flush=True))
