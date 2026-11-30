@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/static/comun.css?v=nc1" />
 <script src="/static/sesion.js" defer></script>
 <script src="/static/menu.js?v=his1" defer></script>
-<link rel="stylesheet" href="/static/seguimientos.css?v=sg35" />
+<link rel="stylesheet" href="/static/seguimientos.css?v=sg36" />
 <link rel="stylesheet" href="/static/plantillas.css?v=pl4" />
 </head>
 <body>
@@ -87,6 +87,9 @@
       <label>Contratación <input type="date" id="n-contratacion" /></label>
       <label id="n-notif-label">Notificación <input type="date" id="n-notificacion" /></label>
     </div>
+    <label id="n-sobre-label" hidden>Es por <select id="n-sobre">
+      <option value="vista">Una vista ($70.000)</option><option value="oposicion">Una oposición ($80.000)</option></select>
+      <small class="sg-ayuda-campo">Se entrega en 7 a 10 días desde el pago (la fecha de Contratación). Si después contrata el servicio completo, se descuenta del saldo.</small></label>
     <label class="sg-check" id="n-sin-cargo-label" hidden><input type="checkbox" id="n-sin-cargo" /> Trámite sin cargo <small>(no se cobra seña)</small></label>
     <label>Acta (si ya se presentó) <input type="text" id="n-acta" inputmode="numeric" placeholder="Opcional" /></label>
     <label>Carpeta de Drive <input type="url" id="n-drive" placeholder="https://drive.google.com/…" /></label>
@@ -102,6 +105,6 @@
 <script src="/static/comun.js?v=nc1"></script>
 <script src="/static/plantillas.js?v=pl4"></script>
 <script src="/static/escritos.js?v=es1"></script>
-<script src="/static/seguimientos.js?v=sg40"></script>
+<script src="/static/seguimientos.js?v=sg41"></script>
 </body>
 </html>

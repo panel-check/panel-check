@@ -64,6 +64,7 @@ class TrabajoNuevo(BaseModel):
     notas: Optional[str] = None
     responsable: Optional[str] = None
     sin_cargo: Optional[bool] = None
+    informe_sobre: Optional[str] = None
 
 
 class TrabajoCambios(BaseModel):
@@ -80,6 +81,7 @@ class TrabajoCambios(BaseModel):
     notas: Optional[str] = None
     responsable: Optional[str] = None
     sin_cargo: Optional[bool] = None
+    informe_sobre: Optional[str] = None
 
 
 class OrdenColumnas(BaseModel):
@@ -155,7 +157,16 @@ def _campos(body, parcial):
         out["responsable"] = _texto(body.responsable, 60)
     if "sin_cargo" in enviados and body.sin_cargo is not None:
         out["sin_cargo"] = bool(body.sin_cargo)
+    if "informe_sobre" in enviados and body.informe_sobre is not None:
+        if body.informe_sobre and body.informe_sobre not in tc.INFORME_SOBRE:
+            raise HTTPException(status_code=400, detail="El informe avanzado es por una vista o por una oposición")
+        out["informe_sobre"] = body.informe_sobre or None
     return out
+
+
+class Convertir(BaseModel):
+    servicio: str                    # vista | oposicion | desistimiento | registro
+    marca: Optional[str] = None      # para registro: el nombre de la marca nueva
 
 
 # Acta efectiva: la cargada a mano o, si no hay, la marca de la cartera del mismo cliente con
@@ -880,6 +891,45 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                     conn.rollback()
                     print(f"[seguimientos] acta del desistimiento {tid}: {e}")
             return {"trabajo": _uno(cur, tid)}
+
+    @router.post("/api/trabajos/{tid}/convertir")
+    def convertir(tid: int, body: Convertir, usuario: str = Depends(verificar_login)):
+        """Informe avanzado → el cliente decidió (30/11/2026): se crea el trabajo del servicio que contrata (respuesta
+        de vista, negociación de oposición, desistimiento o registro de una marca nueva) para el mismo cliente, con las
+        actas y la notificación, y una nota para descontar lo que pagó por el informe. El informe queda en la última
+        etapa y cerrado."""
+        if body.servicio not in ("vista", "oposicion", "desistimiento", "registro"):
+            raise HTTPException(status_code=400, detail="Servicio inválido")
+        with conexion() as conn, rcur(conn) as cur:
+            cur.execute("SELECT * FROM trabajos WHERE id = %s", (tid,))
+            t = cur.fetchone()
+            if not t or t["servicio"] != "informe_avanzado":
+                raise HTTPException(status_code=404, detail="No es un informe avanzado")
+            t = tc.completar(dict(t))
+            marca = tc.marca_limpia(body.marca) if body.servicio == "registro" else t["marca"]
+            if not marca:
+                raise HTTPException(status_code=400, detail="Falta el nombre de la marca nueva")
+            nuevo = tc.servicio(body.servicio)
+            precio = t.get("informe_precio_texto")
+            nota = (f"Viene del Informe avanzado de {t['marca']}" + (f" (pagó {precio})" if precio else "")
+                    + ": descontar del saldo del servicio.")
+            mismo_caso = body.servicio in ("vista", "oposicion", "desistimiento")
+            cur.execute("""INSERT INTO trabajos (cliente_id, marca, servicio, etapa, contratacion, notificacion, acta, actas_extra,
+                                                 carpeta_drive, viene_de, alta_por, modificado_por)
+                           VALUES (%s, %s, %s, 1, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                        (t["cliente_id"], marca, body.servicio, tc.hoy_ar(),
+                         t.get("notificacion") if mismo_caso else None, t.get("acta") if mismo_caso else None,
+                         t.get("actas_extra") if mismo_caso else None, t.get("carpeta_drive"), tid, usuario, usuario))
+            nid = cur.fetchone()["id"]
+            cur.execute("INSERT INTO trabajos_bitacora (trabajo_id, fecha, texto, usuario) VALUES (%s, %s, %s, %s)",
+                        (nid, tc.hoy_ar(), nota, usuario))
+            cur.execute("INSERT INTO trabajos_bitacora (trabajo_id, fecha, texto, usuario) VALUES (%s, %s, %s, %s)",
+                        (tid, tc.hoy_ar(), f"El cliente decidió: {nuevo['nombre']}" + (f" ({marca})" if body.servicio == "registro" else "")
+                         + ". Se creó el trabajo en Seguimientos.", usuario))
+            cur.execute("UPDATE trabajos SET etapa = %s, estado = 'cerrado', cerrado_en = now(), modificado_en = now(), "
+                        "modificado_por = %s WHERE id = %s", (len(tc.servicio("informe_avanzado")["etapas"]), usuario, tid))
+            conn.commit()
+            return {"id": nid, "trabajo": _uno(cur, nid)}
 
     @router.put("/api/trabajos/{tid}")
     def cambiar(tid: int, body: TrabajoCambios, usuario: str = Depends(verificar_login)):
