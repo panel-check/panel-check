@@ -183,6 +183,58 @@ function columnaVigilancia(s, trabajos) {
   return columnaSimple(s, trabajos.map(tarjeta).join("") + clientes.map(tarjetaVigilancia).join(""), trabajos.length + clientes.length,
     "Clientes que la tienen contratada · alertas nuevas primero");
 }
+// ── Columna «Follow ups» (30/11/2026) ─────────────────────────────────────────────────────────────────────
+// Una tarjeta por cada reunión o llamada agendada en el Calendario (de las últimas 3 semanas y el próximo mes).
+// Las que ya pasaron quedan arriba, en ámbar, hasta que se marca «✓ Follow-up hecho».
+const DIAS_SEMANA = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+function cuandoFollowup(f) {
+  if (f.estado === "hoy") return `Hoy ${f.hora}`;
+  if (f.dias === 1) return `Mañana ${f.hora}`;
+  if (f.dias === -1) return `Ayer ${f.hora}`;
+  const d = new Date(`${f.fecha}T12:00:00`);
+  const txt = `${DIAS_SEMANA[d.getDay()]} ${fecha(f.fecha)} ${f.hora}`;
+  return f.dias < 0 ? `${txt} · hace ${-f.dias} días` : txt;
+}
+function tarjetaFollowup(f) {
+  const pasada = f.estado === "pasada";
+  const quien = f.quien || f.titulo;
+  return `<article class="sg-card sg-fu ${f.estado}" style="--sg-color:#0ea5e9">
+    <a class="sg-fu-abrir" href="/calendario?evento=${f.id}&fecha=${f.fecha}" title="Abrir la reunión en el Calendario">
+      <div class="marca">${esc(quien)}</div>
+      ${f.quien && f.titulo !== f.quien ? `<div class="cliente">${esc(f.titulo)}</div>` : ""}
+      ${f.marcas.length ? `<div class="cliente">${esc(f.marcas.join(" · "))}</div>` : ""}
+      <span class="sg-fu-chip ${pasada ? "ambar" : f.estado === "hoy" ? "azul" : ""}">${pasada ? "📞 Hacer follow-up · " : "📅 "}${esc(cuandoFollowup(f))}</span>
+    </a>
+    <div class="sg-fu-acc">
+      ${pasada || f.estado === "hoy" ? `<button type="button" class="sg-btn sg-btn-mini" data-fu-hecho="${f.id}" title="Ya se hizo el seguimiento después de la reunión: la tarjeta sale de la columna">✓ Follow-up hecho</button>` : ""}
+      ${f.cliente_id ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.cliente_id}" data-cliente-popup="${f.cliente_id}">Cliente</a>`
+        : f.clave ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="/titular/${encodeURIComponent(f.clave)}" target="_blank" rel="noopener">Lead</a>` : ""}
+      ${f.meet_url && !pasada ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="${esc(f.meet_url)}" target="_blank" rel="noopener">Meet</a>` : ""}
+    </div></article>`;
+}
+function columnaFollowups(s) {
+  if (sg.estado === "cerrado" || sg.filtro) return "";
+  const fu = sg.datos.followups || [];
+  const pendientes = fu.filter((f) => f.estado === "pasada").length;
+  return `<section class="sg-col" data-col="${s.id}" data-n="${fu.length}" style="--sg-color:${s.color}">
+      <div class="sg-col-cab" draggable="true" title="Arrastrá para cambiar el orden de las columnas"><span class="agarre" aria-hidden="true">⠿</span><span class="punto" style="background:${s.color}"></span>${esc(s.nombre)}<span class="cant">${fu.length}</span></div>
+      <div class="sg-col-sub">Reuniones y llamadas del Calendario${pendientes ? ` · <b>${pendientes} esperan follow-up</b>` : ""}</div>
+      <div class="sg-cards">${fu.map(tarjetaFollowup).join("") || '<div class="sg-col-vacia">No hay reuniones agendadas</div>'}</div>
+    </section>`;
+}
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-fu-hecho]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await pedir(`/api/trabajos-followups/${b.dataset.fuHecho}/hecho?hecho=true`, { method: "POST" });
+    const id = Number(b.dataset.fuHecho);
+    sg.datos.followups = (sg.datos.followups || []).filter((f) => f.id !== id);
+    pintar();
+    mostrarAviso("Follow-up hecho: la tarjeta salió de la columna.");
+  } catch (e) { b.disabled = false; mostrarAviso(`No se pudo marcar: ${e.message}`, "aviso"); }
+});
+
 function columnaSimple(s, html, n, sub = "Más nuevos arriba") {
   return `<section class="sg-col" data-col="${s.id}" data-n="${n}" style="--sg-color:${s.color}">
       <div class="sg-col-cab" draggable="true" title="Arrastrá para cambiar el orden de las columnas"><span class="agarre" aria-hidden="true">⠿</span><span class="punto" style="background:${s.color}"></span>${esc(s.nombre)}<span class="cant">${n}</span></div>
@@ -218,6 +270,7 @@ function pintar() {
   pintarResumen(todos);
   const visibles = todos.filter(pasaFiltro);
   const cols = sg.datos.servicios.map((s) => {
+    if (s.id === "followups") return columnaFollowups(s);
     const suyos = visibles.filter((t) => t.servicio === s.id);
     if (s.id === "vigilancia") return columnaVigilancia(s, suyos);
     // Las columnas de servicios que no se usan no ocupan lugar (salvo que no haya nada cargado).
@@ -873,7 +926,7 @@ function abrirNuevo() {
   const f = $("form-nuevo");
   f.reset();
   $("n-error").hidden = true;
-  $("n-servicio").innerHTML = sg.datos.servicios.map((s) => `<option value="${s.id}">${esc(s.nombre)}</option>`).join("");
+  $("n-servicio").innerHTML = sg.datos.servicios.filter((s) => !s.virtual).map((s) => `<option value="${s.id}">${esc(s.nombre)}</option>`).join("");
   $("n-contratacion").value = sg.datos.hoy;
   actualizarNotif();
   $("n-cliente-ayuda").innerHTML = 'Elegilo de la lista. Si es nuevo, <button type="button" class="sg-link-btn" data-crear-cliente>＋ crealo acá</button>.';

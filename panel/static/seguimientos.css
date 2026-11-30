@@ -208,6 +208,7 @@
   .sg-tablero[data-col-movil="oposicion_adm"] .sg-col[data-col="oposicion_adm"],
   .sg-tablero[data-col-movil="registro"] .sg-col[data-col="registro"],
   .sg-tablero[data-col-movil="desistimiento"] .sg-col[data-col="desistimiento"],
+  .sg-tablero[data-col-movil="followups"] .sg-col[data-col="followups"],
   .sg-tablero[data-col-movil="vigilancia"] .sg-col[data-col="vigilancia"] { display: block; }
   .sg-tablero .sg-col-cab { display: none; }
   .sg-tablero .sg-col-sub { margin: 0 2px 8px; }
@@ -440,3 +441,14 @@
 .sg-otro .punto { width: 7px; height: 7px; border-radius: 50%; background: var(--sg-color); }
 .sg-otro small { color: var(--gris); }
 .sg-otro.cerrado { opacity: .55; }
+
+/* Columna Follow ups (30/11/2026) */
+.sg-fu { cursor: default; display: flex; flex-direction: column; gap: 8px; }
+.sg-fu-abrir { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 3px; }
+.sg-fu-abrir:hover .marca { text-decoration: underline; }
+.sg-fu-chip { align-self: flex-start; margin-top: 4px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: #f1f5f9; color: #334155; }
+.sg-fu-chip.azul { background: #e0f2fe; color: #075985; }
+.sg-fu-chip.ambar { background: #fef3c7; color: #92400e; }
+.sg-fu.pasada { box-shadow: inset 0 0 0 1px #fcd34d, 0 1px 2px rgba(16,24,40,.06); }
+.sg-fu-acc { display: flex; flex-wrap: wrap; gap: 5px; }
+.sg-fu-acc a.sg-btn { text-decoration: none; }
