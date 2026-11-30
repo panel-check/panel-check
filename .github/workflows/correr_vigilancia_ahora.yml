@@ -24,7 +24,7 @@ jobs:
     # Si lo disparó el escaneo (workflow_run), solo seguir cuando terminó bien:
     # si falló o se canceló no hay solicitudes nuevas confiables para comparar.
     # Un disparo manual (workflow_dispatch) no tiene esa condición.
-        runs-on: ubuntu-latest
+    runs-on: ubuntu-latest
     env:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       RESEND_FROM: ${{ secrets.RESEND_FROM }}
