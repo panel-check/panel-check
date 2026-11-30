@@ -170,6 +170,10 @@ def armar(cur, acta: str, denominacion: str, reusar: bool = True) -> list:
         finally:
             try:  # el consumo se guarda aunque la respuesta no sirva («💲 Consumo IA» en Vigilancia)
                 juez.registrar_consumo(cur, "conceptos", uso, f"conceptos de {denominacion.strip()[:80]}")
+                cur.execute("SELECT cliente_id FROM cartera_marcas WHERE acta = %s", (acta,))
+                f = cur.fetchone()
+                juez.registrar_consumo_marca(cur, acta, (f["cliente_id"] if isinstance(f, dict) else f[0]) if f else None,
+                                             "conceptos", uso)
             except Exception:  # noqa: BLE001
                 pass
     guardar(cur, acta, denominacion, conceptos, origen)

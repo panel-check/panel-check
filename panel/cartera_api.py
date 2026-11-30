@@ -1241,6 +1241,54 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                 "desde": tot["desde"], "por_origen": por_origen, "por_mes": por_mes, "por_dia": por_dia,
                 "corridas": corridas, "precios": juez.PRECIOS, "problema": problema}
 
+    @router.get("/api/cartera/vigilancia/costo-marcas")
+    def costo_por_marca(dias: int = 30, _: str = Depends(verificar_login)):
+        """Lo que costó la IA por marca y por cliente en los últimos `dias` (desde que se mide, 30/11/2026),
+        con la proyección a un mes: base para el precio del servicio de vigilancia por cliente."""
+        dias = max(1, min(int(dias or 30), 365))
+        with nueva_conexion() as conn:
+            with rcur(conn) as cur:
+                cur.execute(juez.SQL_TABLA_CONSUMO_MARCA)
+                conn.commit()
+                cur.execute("""SELECT MIN(dia) AS desde, MAX(dia) AS hasta FROM ia_consumo_marca
+                               WHERE dia >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date - %s""", (dias - 1,))
+                rango = cur.fetchone()
+                cur.execute("""
+                    SELECT cm.acta, cm.denominacion, cm.clase, cm.cliente_id, c.nombre AS cliente_nombre,
+                           COALESCE(c.vigilancia_contratada, false) AS contratada,
+                           COALESCE(SUM(x.costo_usd) FILTER (WHERE x.origen = 'juez'), 0) AS juez_usd,
+                           COALESCE(SUM(x.costo_usd) FILTER (WHERE x.origen = 'conceptos'), 0) AS conceptos_usd,
+                           COALESCE(SUM(x.pares) FILTER (WHERE x.origen = 'juez'), 0) AS pares,
+                           COALESCE(SUM(x.llamadas), 0) AS llamadas
+                    FROM cartera_marcas cm
+                    JOIN clientes c ON c.id = cm.cliente_id
+                    LEFT JOIN ia_consumo_marca x ON x.acta = cm.acta
+                         AND x.dia >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date - %s
+                    WHERE cm.vigilar AND c.activo
+                    GROUP BY cm.acta, cm.denominacion, cm.clase, cm.cliente_id, c.nombre, c.vigilancia_contratada
+                    ORDER BY juez_usd DESC, cm.denominacion""", (dias - 1,))
+                marcas = cur.fetchall()
+        desde, hasta = (rango or {}).get("desde"), (rango or {}).get("hasta")
+        medidos = ((hasta - desde).days + 1) if desde and hasta else 0
+        factor = (30 / medidos) if medidos else 0
+        clientes = {}
+        for m in marcas:
+            for k in ("juez_usd", "conceptos_usd"):
+                m[k] = float(m[k] or 0)
+            m["mes_usd"] = round(m["juez_usd"] * factor, 6)
+            c = clientes.setdefault(m["cliente_id"], {"cliente_id": m["cliente_id"], "cliente_nombre": m["cliente_nombre"],
+                                                      "contratada": m["contratada"], "marcas": 0, "juez_usd": 0.0,
+                                                      "conceptos_usd": 0.0, "pares": 0, "mes_usd": 0.0})
+            c["marcas"] += 1
+            for k in ("juez_usd", "conceptos_usd", "mes_usd"):
+                c[k] += m[k]
+            c["pares"] += int(m["pares"] or 0)
+        total_mes = sum(m["mes_usd"] for m in marcas)
+        return {"dias_medidos": medidos, "desde": desde, "hasta": hasta, "marcas": marcas,
+                "clientes": sorted(clientes.values(), key=lambda c: -c["mes_usd"]),
+                "total_mes_usd": total_mes, "marcas_vigiladas": len(marcas),
+                "promedio_marca_mes_usd": (total_mes / len(marcas)) if marcas else 0}
+
     class AjusteConsumo(BaseModel):
         total_usd: float
 

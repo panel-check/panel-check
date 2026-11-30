@@ -1232,6 +1232,39 @@ async function cargarConsumoIA() {
   } catch (e) { $("vg-consumo-mes").textContent = ""; }
 }
 
+/* Costo de IA por cliente y marca (tabla ia_consumo_marca, desde el 30/11/2026) + calculadora de precio. */
+async function pintarCostoClientes() {
+  const caja = $("vg-costo-clientes");
+  let r;
+  try { r = est.costoMarcas = await api("/api/cartera/vigilancia/costo-marcas?dias=30"); }
+  catch (e) { caja.innerHTML = `<p class="crm-error">No se pudo cargar (${esc(e.message)}).</p>`; return; }
+  const guardado = (k, def) => { try { return localStorage.getItem(k) ?? def; } catch (_) { return def; } };
+  caja.innerHTML = `
+    <p class="crm-nota">${r.dias_medidos ? `Medido en ${r.dias_medidos} día(s) (${crmFecha(r.desde)} a ${crmFecha(r.hasta)}), llevado a 30 días.` : "Todavía no hay mediciones: se empieza a medir en la próxima corrida con la IA andando."}
+      Cuenta lo que gastó el juez con cada marca (las solicitudes parecidas que tuvo que revisar) y, aparte, el armado de su lista de conceptos (se paga una vez, al dar de alta la marca o cambiarle el nombre). Promedio: <strong>${usdFino(r.promedio_marca_mes_usd)}</strong> por marca por mes · total ${usdFino(r.total_mes_usd)} por mes con ${r.marcas_vigiladas} marcas.</p>
+    <div class="cl-barra">
+      <label>Otros costos por marca por mes (USD)<input id="vg-precio-fijo" inputmode="decimal" style="width:80px" value="${esc(guardado("vg_precio_fijo", "0"))}"></label>
+      <label>Ganancia (%)<input id="vg-precio-margen" inputmode="decimal" style="width:70px" value="${esc(guardado("vg_precio_margen", "100"))}"></label>
+      <span class="crm-gris">Precio = (IA del mes + otros costos × marcas) × (1 + ganancia).</span>
+    </div>
+    <table class="cl-tabla"><thead><tr><th>Cliente</th><th class="num">Marcas</th><th class="num">Solicitudes revisadas</th><th class="num">IA en el período</th><th class="num">IA por mes</th><th class="num">Conceptos (una vez)</th><th class="num">Precio sugerido / mes</th></tr></thead>
+      <tbody id="vg-costo-filas"></tbody></table>
+    <details><summary>Ver por marca</summary><table class="cl-tabla"><thead><tr><th>Marca</th><th>Cliente</th><th class="num">Solicitudes revisadas</th><th class="num">IA en el período</th><th class="num">IA por mes</th><th class="num">Conceptos</th></tr></thead><tbody>
+      ${r.marcas.map(m => `<tr><td>${esc(m.denominacion)} <span class="crm-gris">cl. ${esc(m.clase ?? "")}</span></td><td>${esc(m.cliente_nombre || "")}</td><td class="num">${fmtNum(+m.pares)}</td><td class="num">${usdFino(m.juez_usd)}</td><td class="num">${usdFino(m.mes_usd)}</td><td class="num">${usdFino(m.conceptos_usd)}</td></tr>`).join("")}
+    </tbody></table></details>`;
+  const num = id => parseFloat(($(id).value || "0").replace(",", ".")) || 0;
+  const pintar = () => {
+    const fijo = num("vg-precio-fijo"), margen = num("vg-precio-margen");
+    try { localStorage.setItem("vg_precio_fijo", $("vg-precio-fijo").value); localStorage.setItem("vg_precio_margen", $("vg-precio-margen").value); } catch (_) {}
+    $("vg-costo-filas").innerHTML = r.clientes.map(c => `<tr><td>${esc(c.cliente_nombre || "")}${c.contratada ? ' <span class="cl-tag">contratada</span>' : ""}</td>
+      <td class="num">${c.marcas}</td><td class="num">${fmtNum(c.pares)}</td><td class="num">${usdFino(c.juez_usd)}</td><td class="num">${usdFino(c.mes_usd)}</td>
+      <td class="num">${usdFino(c.conceptos_usd)}</td><td class="num"><strong>${usd((c.mes_usd + fijo * c.marcas) * (1 + margen / 100))}</strong></td></tr>`).join("")
+      || '<tr><td colspan="7" class="crm-gris">Sin marcas vigiladas.</td></tr>';
+  };
+  ["vg-precio-fijo", "vg-precio-margen"].forEach(id => $(id).addEventListener("input", pintar));
+  pintar();
+}
+
 function marcarProblemaIA(p) {
   const b = $("vg-consumo-btn");
   b.classList.toggle("vg-consumo-mal", !!p);
@@ -1274,9 +1307,12 @@ async function pintarConsumoIA() {
         <div><h4>Por día (últimos 45)</h4><table class="cl-tabla"><thead><tr><th>Día</th><th class="num">Gasto</th><th></th><th class="num">Detalle</th><th class="num">Llamadas</th></tr></thead><tbody>
           ${filasDia || '<tr><td colspan="5" class="crm-gris">Sin consumo en los últimos 45 días.</td></tr>'}</tbody></table></div>
       </div>
+      <h4>Costo por cliente (para armar el precio del servicio)</h4>
+      <div id="vg-costo-clientes"><p class="crm-gris">Cargando…</p></div>
       <h4>Últimas corridas de la vigilancia</h4><table class="cl-tabla"><thead><tr><th>Cuándo</th><th>Qué hizo</th><th class="num">Llamadas</th><th class="num">Gasto</th></tr></thead><tbody>
         ${r.corridas.map(c => `<tr><td>${fmtFechaHora(c.fecha)}</td><td>${esc(c.detalle || "")}${c.errores ? ` · ${c.errores} error(es)` : ""}</td><td class="num">${fmtNum(c.llamadas)}</td><td class="num">${usdFino(c.costo_usd)}${c.estimado ? " <small class=\"crm-gris\">(máx.)</small>" : ""}</td></tr>`).join("") || '<tr><td colspan="4" class="crm-gris">Todavía no hay corridas registradas.</td></tr>'}</tbody></table>
       <p class="crm-nota">Precios usados (USD por millón de tokens, entrada / salida / lectura de caché): ${Object.entries(r.precios).map(([k, v]) => `${esc(k)} ${v[0]} / ${v[1]} / ${v[2]}`).join(" · ")}. Escribir la caché cuesta 1,25× la entrada.</p>`;
+    pintarCostoClientes();
     $("vg-consumo-ajuste").addEventListener("submit", async ev => {
       ev.preventDefault();
       const total = parseFloat($("vg-consumo-total").value.replace(/[^\d,.-]/g, "").replace(",", "."));

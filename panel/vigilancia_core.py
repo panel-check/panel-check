@@ -603,7 +603,22 @@ def reevaluar_pendientes(cur, ajustes, marcas=None, log=print, uso=None, limite=
 
 
 def _reevaluar_tanda(cur, filas, pares, uso, log, stats=None) -> int:
-    veredictos = juez.evaluar_lote(pares, uso=uso, log=log)
+    usos_par = []
+    veredictos = juez.evaluar_lote(pares, uso=uso, log=log, usos_par=usos_par)
+    # Costo por marca: lo de cada par va a la marca del cliente (para el precio del servicio).
+    por_marca = {}
+    for f, u in zip(filas, usos_par):
+        if u is None:
+            continue
+        clave = (f["acta_cliente"], f.get("cliente_id"))
+        t = por_marca.setdefault(clave, [juez.Uso(), 0])
+        t[0].absorber(u)
+        t[1] += 1
+    try:
+        for (acta, cid), (u, n) in por_marca.items():
+            juez.registrar_consumo_marca(cur, acta, cid, "juez", u, n)
+    except Exception as e:  # noqa: BLE001  (el costo por marca no frena la corrida)
+        log(f"[juez] no se pudo guardar el costo por marca: {type(e).__name__}")
     hechas = 0
     for f, v in zip(filas, veredictos):
         if not v:

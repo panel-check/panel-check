@@ -95,6 +95,24 @@ class ConsumoIA(unittest.TestCase):
         self.assertEqual(u.llamadas, 2)
 
 
+class CostoPorPar(unittest.TestCase):
+    def test_evaluar_lote_devuelve_el_uso_de_cada_par_y_suma_el_total(self):
+        viejo_eval, viejo_conf = juez.evaluar, juez.configurado
+        def falso(par, uso):
+            uso.sumar({"input_tokens": 1000 * par["n"], "output_tokens": 0}, "claude-haiku-5-5")
+            return {"veredicto": "no_confundible"}
+        juez.evaluar, juez.configurado = falso, (lambda: True)
+        try:
+            total, usos = juez.Uso(), []
+            r = juez.evaluar_lote([{"n": 1}, {"n": 3}], uso=total, usos_par=usos, hilos=2)
+        finally:
+            juez.evaluar, juez.configurado = viejo_eval, viejo_conf
+        self.assertEqual(len(r), 2)
+        self.assertEqual([u.entrada for u in usos], [1000, 3000])
+        self.assertEqual(total.entrada, 4000)
+        self.assertEqual(total.llamadas, 2)
+
+
 class UmbralPorClase(unittest.TestCase):
     """13/11/2026: el 65 vale para la misma clase; en otra clase hace falta mucho más parecido."""
     def _aj(self):

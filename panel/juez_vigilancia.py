@@ -164,6 +164,21 @@ class Uso:
             d["cache_leida"] += lee
             d["salida"] += sal
 
+    def absorber(self, otro: "Uso") -> None:
+        """Suma lo de otro Uso (el de un par) a este (el de la corrida)."""
+        with self._l:
+            self.llamadas += otro.llamadas
+            self.entrada += otro.entrada
+            self.cache += otro.cache
+            self.salida += otro.salida
+            self.errores += otro.errores
+            if otro.problema and not self.problema:
+                self.problema = otro.problema
+            for m, d in otro.por_modelo.items():
+                t = self.por_modelo.setdefault(m, {k: 0 for k in d})
+                for k, v in d.items():
+                    t[k] = t.get(k, 0) + v
+
     def costo(self) -> float:
         """USD de lo usado, con el precio de cada modelo."""
         total = 0.0
@@ -322,9 +337,10 @@ def evaluar(par: dict, uso: Uso = None) -> dict:
     return r
 
 
-def evaluar_lote(pares: list, uso: Uso = None, hilos: int = HILOS, log=print) -> list:
+def evaluar_lote(pares: list, uso: Uso = None, hilos: int = HILOS, log=print, usos_par: list = None) -> list:
     """Evalúa varios pares en paralelo. Devuelve una lista del mismo largo con
-    el veredicto o None si ese par falló (queda para la próxima corrida)."""
+    el veredicto o None si ese par falló (queda para la próxima corrida).
+    Si se pasa `usos_par` (lista vacía), queda con el Uso de cada par (para el costo por marca)."""
     if not pares:
         return []
     if not configurado():
@@ -335,16 +351,32 @@ def evaluar_lote(pares: list, uso: Uso = None, hilos: int = HILOS, log=print) ->
     def uno(i):
         if cortar.is_set():
             return
+        propio = Uso()
+        if usos_par is not None:
+            usos_par[i] = propio
         try:
-            resultados[i] = evaluar(pares[i], uso)
+            resultados[i] = evaluar(pares[i], propio)
         except ErrorJuez as e:
             # Clave inválida o sin saldo: no tiene sentido seguir intentando.
             if "HTTP 401" in str(e) or "HTTP 403" in str(e) or "credit" in str(e).lower():
                 cortar.set()
             log(f"[juez] un par quedó sin evaluar: {e}")
 
-    with ThreadPoolExecutor(max_workers=max(1, hilos)) as ex:
-        list(ex.map(uno, range(len(pares))))
+    def uno_y_sumar(i):
+        try:
+            uno(i)
+        finally:
+            if uso is not None and usos_par is not None and usos_par[i] is not None:
+                uso.absorber(usos_par[i])
+
+    if usos_par is not None:
+        usos_par[:] = [None] * len(pares)
+        with ThreadPoolExecutor(max_workers=max(1, hilos)) as ex:
+            list(ex.map(uno_y_sumar, range(len(pares))))
+    else:
+        usos_par = [None] * len(pares)
+        with ThreadPoolExecutor(max_workers=max(1, hilos)) as ex:
+            list(ex.map(uno_y_sumar, range(len(pares))))
     return resultados
 
 
@@ -465,6 +497,37 @@ def ajustar_con_consola(cur, total_consola: float) -> dict:
                 (primera, f"Ajuste con la Consola de Claude (total informado USD {float(total_consola):.2f}): "
                           "lo gastado antes de que el panel contara cada llamada", diferencia))
     return {"contado": float(contado or 0), "ajuste": diferencia}
+
+
+# ── Costo por marca (para armar el precio del servicio por cliente) ────────
+SQL_TABLA_CONSUMO_MARCA = """
+    CREATE TABLE IF NOT EXISTS ia_consumo_marca (
+        dia DATE NOT NULL,
+        acta TEXT NOT NULL,              -- marca de la cartera (acta del cliente)
+        cliente_id BIGINT,
+        origen TEXT NOT NULL,            -- juez | conceptos
+        llamadas INT NOT NULL DEFAULT 0,
+        pares INT NOT NULL DEFAULT 0,    -- solicitudes juzgadas contra esa marca
+        costo_usd NUMERIC(12, 6) NOT NULL DEFAULT 0,
+        PRIMARY KEY (dia, acta, origen)
+    );
+"""
+
+
+def registrar_consumo_marca(cur, acta: str, cliente_id, origen: str, uso: "Uso", pares: int = 0) -> None:
+    """Suma al día (hora de Argentina) lo que costó una marca. No hace nada si no hubo llamadas."""
+    if not acta or not uso or not (uso.llamadas or pares):
+        return
+    cur.execute(SQL_TABLA_CONSUMO_MARCA)
+    cur.execute(
+        """INSERT INTO ia_consumo_marca (dia, acta, cliente_id, origen, llamadas, pares, costo_usd)
+           VALUES ((now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, %s, %s, %s, %s, %s, %s)
+           ON CONFLICT (dia, acta, origen) DO UPDATE SET
+             llamadas = ia_consumo_marca.llamadas + EXCLUDED.llamadas,
+             pares = ia_consumo_marca.pares + EXCLUDED.pares,
+             costo_usd = ia_consumo_marca.costo_usd + EXCLUDED.costo_usd,
+             cliente_id = COALESCE(EXCLUDED.cliente_id, ia_consumo_marca.cliente_id)""",
+        (acta, cliente_id, origen, uso.llamadas, pares, uso.costo()))
 
 
 def importar_corridas_viejas(cur) -> int:
