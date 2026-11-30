@@ -564,6 +564,21 @@ $("cal-vista").addEventListener("dblclick", (ev) => {
 });
 
 // Se refresca solo mientras la pestaña está a la vista (para ver lo que cargó la otra persona).
+// /calendario?evento=ID&fecha=AAAA-MM-DD (desde la columna Follow ups de Seguimientos, 30/11/2026): abre esa reunión.
+(function abrirEventoDelLink() {
+  const p = new URLSearchParams(location.search), id = p.get("evento"), f = p.get("fecha");
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(f || "")) return;
+  history.replaceState(null, "", location.pathname);
+  est.vista = "mes";
+  est.mes = f.slice(0, 7) + "-01"; est.elegido = f;
+  const intentar = (n) => {
+    const e = est.eventos.find(x => String(x.id) === String(id));
+    if (e) return calAbrirModal({ evento: e, alGuardar: () => cargar() });
+    if (n > 0) setTimeout(() => intentar(n - 1), 400);
+  };
+  setTimeout(() => intentar(15), 300);
+})();
+
 setInterval(() => { if (document.visibilityState === "visible" && !document.getElementById("modal-cal")?.classList.contains("abierto")) cargar({ silencioso: true }); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cargar({ silencioso: true }); });
 

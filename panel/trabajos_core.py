@@ -75,11 +75,59 @@ def servicios_publicos():
              "plazo_texto": _plazo_texto(s["plazo"])} for s in SERVICIOS]
 
 
+# Columna «Follow ups» (30/11/2026): no es un servicio (no se crean trabajos ahí). Muestra una tarjeta por cada
+# reunión o llamada agendada en el Calendario, para no olvidarse del seguimiento después de la charla.
+COLUMNA_FOLLOWUPS = {"id": "followups", "nombre": "Follow ups", "corto": "Follow ups", "color": "#0ea5e9",
+                     "virtual": True, "etapas": [], "con_vencimiento": False}
+FOLLOWUPS_DIAS_ATRAS = 21      # reuniones pasadas sin follow-up que siguen apareciendo
+FOLLOWUPS_DIAS_ADELANTE = 30   # reuniones próximas que ya se muestran
+
+
 def ordenar_servicios(servicios, orden):
     """Las columnas en el orden que eligió el usuario; las que no nombra (un servicio nuevo) van al final, en el
-    orden de siempre. Ids desconocidos se ignoran."""
+    orden de siempre. Ids desconocidos se ignoran. Follow ups, si el usuario no la ubicó, va primera."""
     pos = {sid: i for i, sid in enumerate(orden or [])}
-    return sorted(servicios, key=lambda s: (pos.get(s["id"], len(pos)), SERVICIOS.index(POR_ID[s["id"]]) if s["id"] in POR_ID else 99))
+    def clave(s):
+        if s["id"] == "followups" and s["id"] not in pos:
+            return (-1, 0)
+        return (pos.get(s["id"], len(pos)), SERVICIOS.index(POR_ID[s["id"]]) if s["id"] in POR_ID else 99)
+    return sorted(servicios, key=clave)
+
+
+def tarjetas_followup(eventos, hechos, ahora):
+    """Eventos del calendario (con vínculos) → tarjetas de la columna Follow ups. Solo reuniones y llamadas con
+    hora (no recordatorios ni días enteros). Las pasadas con el follow-up ya hecho no aparecen. Orden: primero las
+    pasadas que esperan follow-up (la más vieja arriba), después hoy y las próximas."""
+    import datetime as _dt
+    out = []
+    hoy = ahora.date()
+    for e in eventos:
+        if e.get("tipo") not in (None, "evento") or e.get("todo_el_dia") or not e.get("hora"):
+            continue
+        fecha = _dt.date.fromisoformat(e["fecha"])
+        fin = _dt.datetime.combine(_dt.date.fromisoformat(e.get("fecha_fin") or e["fecha"]),
+                                   _dt.time.fromisoformat(e.get("hora_fin") or e["hora"]), tzinfo=ahora.tzinfo)
+        paso = fin <= ahora
+        if paso and e["id"] in hechos:
+            continue
+        estado = "pasada" if paso else ("hoy" if fecha == hoy else "proxima")
+        quienes, clientes = [], []
+        for v in e.get("vinculos") or []:
+            nombre = v.get("cliente") or v.get("titular")
+            if nombre and nombre not in quienes:
+                quienes.append(nombre)
+            if v.get("cliente_id") and v["cliente_id"] not in clientes:
+                clientes.append(v["cliente_id"])
+        marcas = list(dict.fromkeys(v.get("denominacion") for v in (e.get("vinculos") or []) if v.get("denominacion")))
+        out.append({"id": e["id"], "titulo": e.get("titulo") or "Reunión", "fecha": e["fecha"], "hora": e["hora"],
+                    "hora_fin": e.get("hora_fin"), "dias": (fecha - hoy).days, "estado": estado,
+                    "quien": ", ".join(quienes), "cliente_id": clientes[0] if len(clientes) == 1 else None,
+                    "clave": next((v.get("clave") for v in (e.get("vinculos") or []) if v.get("clave") and not v.get("cliente_id")), None),
+                    "marcas": marcas, "actas": e.get("actas") or [], "meet_url": e.get("meet_url"),
+                    "modalidad": e.get("modalidad"), "lugar": e.get("lugar")})
+    orden_estado = {"pasada": 0, "hoy": 1, "proxima": 2}
+    out.sort(key=lambda t: (orden_estado[t["estado"]], t["fecha"], t["hora"]))
+    return out
 
 
 def _plazo_texto(p):

@@ -623,9 +623,48 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             cuentas = {f["estado"]: f["n"] for f in cur.fetchall()}
             vigilancia = _clientes_con_vigilancia(cur, q)
             orden = _orden_columnas(cur, usuario)
-        return {"hoy": hoy, "servicios": tc.ordenar_servicios(tc.servicios_publicos(), orden),
-                "orden_personal": bool(orden), "trabajos": filas,
+            followups = _followups(cur, q)
+        return {"hoy": hoy, "servicios": tc.ordenar_servicios([tc.COLUMNA_FOLLOWUPS] + tc.servicios_publicos(), orden),
+                "orden_personal": bool(orden), "trabajos": filas, "followups": followups,
                 "cuentas": cuentas, "notion_procesos": tc.NOTION_PROCESOS, "vigilancia": vigilancia}
+
+    # ── Follow ups (30/11/2026): una tarjeta por reunión o llamada del Calendario ─────────────────────────────
+    def _followups(cur, q=""):
+        try:
+            import datetime as _dt
+            import calendario_core as cal
+            cur.execute("SAVEPOINT fu")
+            cur.execute("""CREATE TABLE IF NOT EXISTS seguimiento_followups (
+                               evento_id BIGINT PRIMARY KEY REFERENCES calendario_eventos(id) ON DELETE CASCADE,
+                               hecho_por TEXT, hecho_en TIMESTAMPTZ NOT NULL DEFAULT now())""")
+            ahora = _dt.datetime.now(cal.TZ)
+            eventos = cal.listar_eventos(cur, ahora.date() - _dt.timedelta(days=tc.FOLLOWUPS_DIAS_ATRAS),
+                                         ahora.date() + _dt.timedelta(days=tc.FOLLOWUPS_DIAS_ADELANTE))
+            cur.execute("SELECT evento_id FROM seguimiento_followups")
+            hechos = {f["evento_id"] for f in cur.fetchall()}
+            cur.execute("RELEASE SAVEPOINT fu")
+        except Exception as e:
+            cur.execute("ROLLBACK TO SAVEPOINT fu")
+            print(f"[seguimientos] follow ups: {e}")
+            return []
+        tarjetas = tc.tarjetas_followup(eventos, hechos, ahora)
+        if q.strip():
+            qq = q.strip().lower()
+            tarjetas = [t for t in tarjetas if qq in " ".join([t["titulo"], t["quien"], *t["marcas"], *t["actas"]]).lower()]
+        return tarjetas
+
+    @router.post("/api/trabajos-followups/{evento_id}/hecho")
+    def followup_hecho(evento_id: int, hecho: bool = True, usuario: str = Depends(verificar_login)):
+        """Marca el follow-up de una reunión como hecho (la tarjeta sale de la columna) o lo vuelve a abrir."""
+        with conexion() as conn, rcur(conn) as cur:
+            _followups(cur)   # asegura la tabla
+            if hecho:
+                cur.execute("INSERT INTO seguimiento_followups (evento_id, hecho_por) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                            (evento_id, usuario))
+            else:
+                cur.execute("DELETE FROM seguimiento_followups WHERE evento_id = %s", (evento_id,))
+            conn.commit()
+        return {"ok": True}
 
     def _resultados_inpi(cur, filas):
         """t["resultado_inpi"]: el último dictamen o resolución del INPI en las actas del trabajo (la principal y
@@ -986,7 +1025,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
     @router.put("/api/trabajos-columnas")
     def guardar_orden_columnas(body: OrdenColumnas, usuario: str = Depends(verificar_login)):
         """Orden de las columnas del tablero para este usuario. Vacío = volver al orden de siempre."""
-        orden = [sid for sid in dict.fromkeys(body.orden or []) if tc.servicio(sid)]
+        orden = [sid for sid in dict.fromkeys(body.orden or []) if tc.servicio(sid) or sid == "followups"]
         with conexion() as conn, rcur(conn) as cur:
             if orden:
                 cur.execute("INSERT INTO trabajos_orden_columnas (usuario, orden) VALUES (%s, %s) "
@@ -995,7 +1034,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             else:
                 cur.execute("DELETE FROM trabajos_orden_columnas WHERE usuario = %s", (usuario,))
             conn.commit()
-        return {"orden": orden, "servicios": tc.ordenar_servicios(tc.servicios_publicos(), orden)}
+        return {"orden": orden, "servicios": tc.ordenar_servicios([tc.COLUMNA_FOLLOWUPS] + tc.servicios_publicos(), orden)}
 
     # ── Documentos firmados (27/11/2026): fotos o PDF del poder / toma / desiste firmado → un PDF para el INPI ──
     def _documentos(cur, tid):
