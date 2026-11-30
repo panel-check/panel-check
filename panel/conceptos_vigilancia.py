@@ -37,6 +37,7 @@ import similitud as sim
 MAX_CONCEPTOS = 15
 LARGO_MAX_CONCEPTO = 40
 TANDA = 20                   # marcas por pasada del hilo
+MAX_INTENTOS = 3             # fallas de la IA con una marca antes de dejar de pedirle
 PASADA_SEGUNDOS = 20 * 60
 
 PROMPT = (
@@ -116,7 +117,9 @@ def pedir_a_la_ia(denominacion: str, uso=None) -> list:
     """La lista de conceptos de un nombre de marca. Levanta ia_texto.ErrorIA si no se pudo."""
     if juez.configurado():
         try:
-            crudo = juez.pedir(PROMPT_CLAUDE, f"Marca: {denominacion.strip()}", juez.modelos()[1], max_tokens=300, uso=uso)
+            # 1000 de tope: con 300 Sonnet 5.5 cortaba la respuesta (y se reintentaba cada 20 minutos, noviembre 2026).
+            crudo = juez.pedir(PROMPT_CLAUDE, f"Marca: {denominacion.strip()}", juez.modelos()[1], max_tokens=1000,
+                               uso=uso, cachear=False)
         except juez.ErrorJuez as e:
             raise ia_texto.ErrorIA(f"Claude no respondió: {e}") from e
         d = juez._json_de(crudo)
@@ -136,7 +139,7 @@ def _clave(denominacion: str) -> str:
 def guardar(cur, acta: str, denominacion: str, conceptos: list, origen: str = None):
     cur.execute(
         "UPDATE cartera_marcas SET conceptos_vigilancia = %s, conceptos_para = %s, conceptos_en = now(), "
-        "conceptos_origen = %s WHERE acta = %s",
+        "conceptos_origen = %s, conceptos_error = NULL, conceptos_error_en = NULL, conceptos_intentos = 0 WHERE acta = %s",
         (", ".join(conceptos) or None, _clave(denominacion), origen or origen_actual(), acta),
     )
 
@@ -178,6 +181,10 @@ SQL_PENDIENTES = """
     FROM cartera_marcas cm JOIN clientes c ON c.id = cm.cliente_id
     WHERE cm.vigilar AND c.activo AND NULLIF(trim(cm.denominacion), '') IS NOT NULL
       AND cm.conceptos_para IS DISTINCT FROM upper(regexp_replace(trim(cm.denominacion), '\\s+', ' ', 'g'))
+      -- Si la IA falló con esta marca: se reintenta al día siguiente, y después de 3 fallas no más
+      -- (se ve en «Qué se vigila»; se destraba editando la lista a mano o con «Rearmar»).
+      AND COALESCE(cm.conceptos_intentos, 0) < 3  -- MAX_INTENTOS
+      AND (cm.conceptos_error_en IS NULL OR cm.conceptos_error_en < now() - interval '1 day')
 """
 
 
@@ -200,9 +207,18 @@ def armar_pendientes(conexion, limite: int = TANDA, log=print) -> dict:
             for acta, denominacion in filas:
                 try:
                     armar(cur, acta, denominacion)
-                except ia_texto.ErrorIA as e:
+                except Exception as e:  # noqa: BLE001  (ErrorIA u otra cosa: igual se anota y no se reintenta enseguida)
+                    if getattr(conn, "get_transaction_status", lambda: 0)() == 3:  # transacción rota (error de base)
+                        conn.rollback()
                     stats["error"] = str(e)
-                    break
+                    # Se anota la falla (y queda guardado lo que se gastó): no se vuelve a pedir enseguida.
+                    cur.execute("UPDATE cartera_marcas SET conceptos_error = %s, conceptos_error_en = now(), "
+                                "conceptos_intentos = COALESCE(conceptos_intentos, 0) + 1 WHERE acta = %s",
+                                (str(e)[:300], acta))
+                    conn.commit()
+                    if juez.problema_de(str(e)):
+                        break  # sin créditos o clave rechazada: no tiene sentido seguir con las demás
+                    continue
                 conn.commit()
                 stats["armadas"] += 1
     if stats["armadas"] or stats["error"]:

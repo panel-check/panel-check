@@ -187,14 +187,16 @@ class Uso:
                 "tokens_salida": self.salida, "errores_ia": self.errores}
 
 
-def pedir(sistema: str, texto: str, modelo: str, max_tokens: int = 1200, uso: Uso = None) -> str:
+def pedir(sistema: str, texto: str, modelo: str, max_tokens: int = 1200, uso: Uso = None, cachear: bool = True) -> str:
     """Una llamada a la API de mensajes. Reintenta ante límites o caídas. Levanta ErrorJuez."""
     k = clave()
     if not k:
         raise ErrorJuez("Falta ANTHROPIC_API_KEY")
     # Sin «temperature»: los modelos 5.x no la aceptan (HTTP 400 «temperature is deprecated»).
     cuerpo = {"model": modelo, "max_tokens": max_tokens,
-              "system": [{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
+              # La caché solo conviene si llegan varios pedidos con el mismo texto en 5 minutos (el juez, en
+              # tandas); para un pedido suelto (conceptos) escribirla cuesta 1,25× y nadie la lee.
+              "system": [{"type": "text", "text": sistema, **({"cache_control": {"type": "ephemeral"}} if cachear else {})}],
               "messages": [{"role": "user", "content": texto}]}
     cab = {"x-api-key": k, "anthropic-version": VERSION_API, "content-type": "application/json"}
     ultimo = ""
@@ -209,6 +211,9 @@ def pedir(sistema: str, texto: str, modelo: str, max_tokens: int = 1200, uso: Us
             d = r.json()
             if uso:
                 uso.sumar(d.get("usage") or {}, modelo)
+            if d.get("stop_reason") == "max_tokens":
+                # Respuesta cortada: se cobró igual; reintentar con el mismo tope no sirve.
+                raise ErrorJuez(f"respuesta cortada al llegar a max_tokens={max_tokens}")
             return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
         try:
             detalle = r.json().get("error", {}).get("message", "")

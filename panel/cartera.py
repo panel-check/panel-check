@@ -192,6 +192,11 @@ def crear_tablas(cur):
     # cuando se rearmó con Claude (12/11/2026), por si había correcciones a mano para recuperar.
     cur.execute("ALTER TABLE cartera_marcas ADD COLUMN IF NOT EXISTS conceptos_origen TEXT")
     cur.execute("ALTER TABLE cartera_marcas ADD COLUMN IF NOT EXISTS conceptos_previos TEXT")
+    # 30/11/2026: si la IA falla con una marca, se anota y no se reintenta enseguida (antes se
+    # reintentaba cada 20 minutos para siempre: unos USD 0,40 por día tirados en noviembre).
+    cur.execute("ALTER TABLE cartera_marcas ADD COLUMN IF NOT EXISTS conceptos_error TEXT")
+    cur.execute("ALTER TABLE cartera_marcas ADD COLUMN IF NOT EXISTS conceptos_error_en TIMESTAMPTZ")
+    cur.execute("ALTER TABLE cartera_marcas ADD COLUMN IF NOT EXISTS conceptos_intentos INT NOT NULL DEFAULT 0")
     # Sensibilidad de la vigilancia con juez IA: 'identicas' | 'similares' (NULL = similares) | 'amplia'.
     cur.execute("ALTER TABLE cartera_marcas ADD COLUMN IF NOT EXISTS sensibilidad_vigilancia TEXT")
     # Vigilancia paga por marca (27/11/2026): si el cliente nos paga la vigilancia de esta marca (se le cobra y se le
