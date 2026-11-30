@@ -103,6 +103,7 @@ function fmTarjeta(m) {
       <span><small>Tipo</small>${esc(tipoLegible(m.tipo) || "—")}</span>
       <span><small>Titular</small>${esc(m.titular || "—")}</span>
       <span><small>Presentada</small>${m.fecha_presentacion ? crmFecha(m.fecha_presentacion) : "—"}</span>
+      <span><small>Publicada</small>${m.fecha_publicacion ? crmFecha(m.fecha_publicacion) + (m.boletin_publicacion ? " · Boletín N° " + esc(m.boletin_publicacion) : "") : "—"}</span>
       <span><small>Concedida</small>${m.fecha_concesion ? crmFecha(m.fecha_concesion) : "—"}</span>
       <span><small>Vence</small>${m.fecha_vencimiento_marca ? crmFecha(m.fecha_vencimiento_marca) : "—"}</span>
     </div>

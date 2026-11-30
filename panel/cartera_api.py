@@ -284,6 +284,7 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                            cm.fecha_vencimiento_marca, cm.tuvo_oposicion, cm.agente, cm.matricula_agente,
                            cm.vigilar, cm.vigilar_todas_clases, cm.terminos_vigilancia, cm.umbral_vigilancia, cm.consultado_en,
                            cm.ultimo_movimiento, cm.ultimo_movimiento_fecha, cm.ubicacion_actual, cm.ubicacion_fecha,
+                           {cartera.SQL_BOLETIN_PUBLICACION} AS boletin_publicacion,
                            EXISTS (SELECT 1 FROM analisis_marca am WHERE am.acta = cm.acta AND am.logo IS NOT NULL) AS tiene_logo,
                            (SELECT COUNT(*) FROM vigilancia_alertas a WHERE a.acta_cliente = cm.acta
                               AND a.estado IN ('nueva','monitorear','oponer')) AS alertas_abiertas
@@ -634,6 +635,8 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                     (cliente_id,),
                 )
                 marcas = cur.fetchall()
+                for m in marcas:   # número de boletín de la publicación (30/11/2026)
+                    m["boletin_publicacion"] = cartera.boletin_publicacion(m.get("grilla_claves"))
                 cur.execute(
                     "SELECT id, acta, tipo, texto, detectado_en FROM cartera_novedades WHERE cliente_id = %s "
                     "ORDER BY detectado_en DESC LIMIT 60",
@@ -1123,6 +1126,8 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                     "FROM cartera_marcas cm WHERE cm.acta = ANY(%s) "
                     "ORDER BY cm.fecha_presentacion DESC NULLS LAST, cm.acta DESC", (lista,))
                 marcas = cur.fetchall()
+                for m in marcas:   # número de boletín de la publicación (30/11/2026)
+                    m["boletin_publicacion"] = cartera.boletin_publicacion(m.get("grilla_claves"))
                 if not marcas:
                     raise HTTPException(status_code=404, detail="Esas marcas no están en la cartera")
                 cur.execute("SELECT id, nombre, referido, vigilancia_contratada, activo FROM clientes WHERE id = %s",

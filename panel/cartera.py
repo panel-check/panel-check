@@ -39,6 +39,7 @@ Modelo:
 
 import calendar
 import datetime as _dt
+import re
 
 ESTADOS_FINALES = ("Concedida", "Denegada")
 
@@ -733,6 +734,24 @@ CAMPOS_EXPEDIENTE = (
 )
 
 
+# Número del boletín donde se publicó la marca (30/11/2026, TIMBEROS): sale de la fila «Hoja Publicacion» de la
+# grilla del expediente, cuya referencia es el número de boletín («2026-11-25|Hoja Publicacion|11156»).
+SQL_BOLETIN_PUBLICACION = """(SELECT NULLIF(split_part(g, '|', 3), '')
+      FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(cm.grilla_claves) = 'array'
+                                          THEN cm.grilla_claves ELSE '[]'::jsonb END) g
+      WHERE lower(split_part(g, '|', 2)) IN ('hoja publicacion', 'hoja publicación') LIMIT 1)"""
+
+
+def boletin_publicacion(grilla_claves):
+    """«11156» a partir de la grilla del expediente (lista de «fecha|indice|referencia»), o None."""
+    for c in grilla_claves or []:
+        partes = str(c).split("|")
+        if len(partes) >= 3 and partes[1].strip().lower() in ("hoja publicacion", "hoja publicación"):
+            ref = re.sub(r"\D", "", partes[2])
+            return ref or (partes[2].strip() or None)
+    return None
+
+
 def _valores_expediente(info: dict) -> dict:
     """Lo que se guarda de una consulta a INPI, con los vacíos como NULL (un
     vacío nunca pisa un dato que ya teníamos: ver COALESCE en los UPDATE)."""
@@ -882,7 +901,9 @@ def aplicar_expediente(cur, acta: str, info: dict) -> list:
                           + (f": {v['detalle_oposicion']}" if v["detalle_oposicion"] else "")))
     if v["fecha_publicacion"] and not actual.get("fecha_publicacion") and not primera:
         pub = _a_fecha(v["fecha_publicacion"])
-        novedades.append(("publicacion", f"Se publicó en el boletín el {_fmt(pub)}. Los terceros pueden oponerse "
+        bol = boletin_publicacion(info.get("grilla_claves"))
+        novedades.append(("publicacion", f"Se publicó en el boletín{(' N° ' + bol) if bol else ''} el {_fmt(pub)}. "
+                                         f"Los terceros pueden oponerse "
                                          f"hasta el {_fmt(pub + _dt.timedelta(days=30))}"))
     if v["titular"] and actual.get("titular") and v["titular"].strip().upper() != actual["titular"].strip().upper():
         novedades.append(("titular", f"Cambió el titular en INPI: «{actual['titular']}» → «{v['titular']}»"))
