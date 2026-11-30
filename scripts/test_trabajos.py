@@ -504,6 +504,17 @@ class TomaIntervencion(unittest.TestCase):
         orden = [s["id"] for s in tc.ordenar_servicios([tc.COLUMNA_FOLLOWUPS] + tc.servicios_publicos(), ["registro"])]
         self.assertEqual(orden[:2], ["followups", "registro"])
 
+    def test_followups_con_informes(self):
+        t = [{"clave": "k1", "cliente_id": None, "marcas": ["CAFE SALVA"]}, {"clave": None, "cliente_id": 3, "marcas": []}, {"clave": "k9", "marcas": []}]
+        inf = [{"id": 1, "tipo": "oposicion", "marca": "Café Salva", "lead_clave": "k1", "generado_en": "2026-11-30"},
+               {"id": 2, "tipo": "cliente", "marca": "OTRA", "lead_clave": "k1", "generado_en": "2026-11-29"},
+               {"id": 3, "tipo": "vista", "marca": "X", "cliente_id": 3, "generado_en": "2026-11-01"}]
+        tc.vincular_informes(t, inf)
+        self.assertEqual([i["id"] for i in t[0]["informes"]], [1])          # la de la misma marca
+        self.assertEqual([i["id"] for i in t[1]["informes"]], [3])
+        self.assertEqual(t[2]["informes"], [])
+        self.assertEqual(t[0]["informes"][0]["nombre"], "Informe Oposición IA")
+
     def test_etapa_automatica(self):
         for sid in tc.SERVICIOS_TOMA:
             s = tc.POR_ID[sid]

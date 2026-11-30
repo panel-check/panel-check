@@ -83,6 +83,24 @@ FOLLOWUPS_DIAS_ATRAS = 21      # reuniones pasadas sin follow-up que siguen apar
 FOLLOWUPS_DIAS_ADELANTE = 30   # reuniones próximas que ya se muestran
 
 
+TIPOS_INFORME_CORTO = {"cliente": "Informe preliminar", "oposicion": "Informe Oposición IA", "vista": "Informe Vista IA"}
+
+
+def vincular_informes(tarjetas, informes):
+    """A cada tarjeta de follow-up le suma los informes de esa persona (el lead por su clave o el cliente), primero
+    los de las mismas marcas de la reunión; si ninguno es de esas marcas, todos los de la persona. Hasta 3, el más
+    nuevo primero. `informes`: filas de informes_viabilidad sin archivar (sin los IA internos). 30/11/2026."""
+    for t in tarjetas:
+        cand = [i for i in informes if (t.get("clave") and i.get("lead_clave") == t["clave"])
+                or (t.get("cliente_id") and i.get("cliente_id") == t["cliente_id"])]
+        marcas = {comparable(m) for m in t.get("marcas") or [] if m}
+        mismas = [i for i in cand if comparable(i.get("marca")) in marcas]
+        elegidos = sorted(mismas or cand, key=lambda i: str(i.get("generado_en") or ""), reverse=True)[:3]
+        t["informes"] = [{"id": i["id"], "tipo": i["tipo"], "nombre": TIPOS_INFORME_CORTO.get(i["tipo"], "Informe"),
+                          "marca": i.get("marca"), "c": i.get("compartir")} for i in elegidos]
+    return tarjetas
+
+
 def ordenar_servicios(servicios, orden):
     """Las columnas en el orden que eligió el usuario; las que no nombra (un servicio nuevo) van al final, en el
     orden de siempre. Ids desconocidos se ignoran. Follow ups, si el usuario no la ubicó, va primera."""
@@ -126,6 +144,8 @@ def tarjetas_followup(eventos, hechos, ahora):
                     "marcas": marcas, "actas": e.get("actas") or [], "meet_url": e.get("meet_url"),
                     "modalidad": e.get("modalidad"), "lugar": e.get("lugar")})
     orden_estado = {"pasada": 0, "hoy": 1, "proxima": 2}
+    for t in out:
+        t["informes"] = []
     out.sort(key=lambda t: (orden_estado[t["estado"]], t["fecha"], t["hora"]))
     return out
 

@@ -648,6 +648,20 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             print(f"[seguimientos] follow ups: {e}")
             return []
         tarjetas = tc.tarjetas_followup(eventos, hechos, ahora)
+        # Los informes del lead o del cliente de cada reunión (los de esas marcas primero), para tenerlos a mano.
+        claves = list({t["clave"] for t in tarjetas if t.get("clave")})
+        clientes = list({t["cliente_id"] for t in tarjetas if t.get("cliente_id")})
+        if claves or clientes:
+            try:
+                cur.execute("SAVEPOINT fu_inf")
+                cur.execute("""SELECT id, tipo, marca, lead_clave, cliente_id, compartir, generado_en FROM informes_viabilidad
+                               WHERE archivado_en IS NULL AND tipo <> 'interno'
+                                 AND (lead_clave = ANY(%s) OR cliente_id = ANY(%s))""", (claves, clientes))
+                tc.vincular_informes(tarjetas, cur.fetchall())
+                cur.execute("RELEASE SAVEPOINT fu_inf")
+            except Exception as e:
+                cur.execute("ROLLBACK TO SAVEPOINT fu_inf")
+                print(f"[seguimientos] informes de follow ups: {e}")
         if q.strip():
             qq = q.strip().lower()
             tarjetas = [t for t in tarjetas if qq in " ".join([t["titulo"], t["quien"], *t["marcas"], *t["actas"]]).lower()]
