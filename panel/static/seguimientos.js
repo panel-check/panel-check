@@ -376,9 +376,9 @@ function pintar() {
     if (s.id === "followups") return columnaFollowups(s);
     const suyos = visibles.filter((t) => t.servicio === s.id);
     if (s.id === "vigilancia") return columnaVigilancia(s, suyos);
-    // Las columnas de servicios que no se usan no ocupan lugar (salvo que no haya nada cargado). Para mover una
-    // tarjeta a una de esas, mientras se arrastra aparece arriba una barra con todos los servicios.
-    if (!suyos.length && (sg.filtro || sg.q || !todos.some((t) => t.servicio === s.id))) return "";
+    // Todas las columnas de servicio se ven siempre, aunque estén vacías (30/11/2026), así se puede crear o
+    // soltar ahí el primer trabajo; con una búsqueda o un filtro puestos, solo las que tienen resultados.
+    if (!suyos.length && (sg.filtro || sg.q)) return "";
     const sub = s.plazo_desde === "contratacion" ? "Ordenado por entrega · 7 a 10 días desde el pago"
       : s.con_vencimiento ? `Ordenado por vencimiento · ${esc(s.plazo_texto)} desde la notificación` : "Más nuevos arriba";
     return `<section class="sg-col" data-col="${s.id}" data-n="${suyos.length}" style="--sg-color:${s.color}">
