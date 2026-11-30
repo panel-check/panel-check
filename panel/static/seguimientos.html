@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/static/comun.css?v=nc1" />
 <script src="/static/sesion.js" defer></script>
 <script src="/static/menu.js?v=his1" defer></script>
-<link rel="stylesheet" href="/static/seguimientos.css?v=sg37" />
+<link rel="stylesheet" href="/static/seguimientos.css?v=sg38" />
 <link rel="stylesheet" href="/static/plantillas.css?v=pl4" />
 </head>
 <body>
@@ -75,6 +75,9 @@
     </label>
     <div class="sg-crear-cliente" id="n-crear-cliente" hidden>
       <b>Cliente nuevo</b>
+      <label>¿Es un lead? Buscalo por marca o titular <input type="search" id="nc-lead-q" placeholder="Ej.: ITERRA" autocomplete="off" /></label>
+      <div class="sg-leads" id="nc-leads"></div>
+      <small class="sg-ayuda-campo">Si no es un lead, cargalo a mano:</small>
       <label>Nombre o razón social <input type="text" id="nc-nombre" /></label>
       <div class="sg-crear-fila"><label>CUIT <input type="text" id="nc-cuit" placeholder="opcional" /></label>
         <label>Teléfono <input type="text" id="nc-telefono" placeholder="opcional" /></label></div>
@@ -106,6 +109,6 @@
 <script src="/static/comun.js?v=nc1"></script>
 <script src="/static/plantillas.js?v=pl4"></script>
 <script src="/static/escritos.js?v=es1"></script>
-<script src="/static/seguimientos.js?v=sg43"></script>
+<script src="/static/seguimientos.js?v=sg44"></script>
 </body>
 </html>

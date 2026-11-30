@@ -1028,6 +1028,37 @@ async function buscarClientes(q) {
   } catch (_) { /* nada */ }
 }
 
+// Buscar leads (de los boletines) por marca o titular para el alta del trabajo (30/11/2026)
+let leadsSugeridos = [], timerLeads = null;
+async function buscarLeads(q) {
+  const caja = $("nc-leads");
+  if (!q || q.trim().length < 2) { caja.innerHTML = ""; return; }
+  caja.innerHTML = '<small class="sg-ayuda-campo">Buscando…</small>';
+  try {
+    const d = await pedir(`/api/informes/destinos?q=${encodeURIComponent(q.trim())}`);
+    leadsSugeridos = d.leads || [];
+    const clis = (d.clientes || []).slice(0, 5);
+    caja.innerHTML = (clis.length ? `<small class="sg-ayuda-campo">Ya son clientes:</small>${clis.map((c) => `<button type="button" class="sg-lead" data-elegir-cliente="${c.id}" data-nombre="${esc(c.nombre)}"><b>${esc(c.nombre)}</b>${(c.marcas || []).length ? `<small>${esc(c.marcas.join(" · "))}</small>` : ""}</button>`).join("")}` : "")
+      + (leadsSugeridos.length ? `<small class="sg-ayuda-campo">Leads:</small>${leadsSugeridos.map((l, i) => `<button type="button" class="sg-lead" data-elegir-lead="${i}"><b>${esc(l.titular)}</b>${l.cliente ? ' <span class="sg-sin-cargo">ya es cliente</span>' : ""}
+          <small>${l.marcas.map((m) => `${esc(m.denominacion)} (cl. ${esc(m.clase ?? "")}, acta ${esc(m.acta)})`).join(" · ")}</small></button>`).join("")}` : "")
+      || '<small class="sg-ayuda-campo">No encontré leads ni clientes con eso. Cargalo a mano abajo.</small>';
+  } catch (e) { caja.innerHTML = `<small class="sg-ayuda-campo">No se pudo buscar: ${esc(e.message)}</small>`; }
+}
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "nc-lead-q") return;
+  clearTimeout(timerLeads);
+  timerLeads = setTimeout(() => buscarLeads(ev.target.value), 300);
+});
+document.addEventListener("click", (ev) => {
+  const c = ev.target.closest("[data-elegir-cliente]");
+  if (!c) return;
+  $("n-cliente").value = `${c.dataset.nombre} · #${c.dataset.elegirCliente}`;
+  $("n-cliente-ayuda").textContent = "✓ Cliente elegido.";
+  $("n-cliente-ayuda").classList.add("ok");
+  $("n-crear-cliente").hidden = true;
+  $("n-marca").focus();
+});
+
 // Cliente nuevo desde el alta del trabajo (27/11/2026): se crea en Clientes con lo básico y queda elegido.
 // Los demás datos (DNI, domicilio…) se completan después en su ficha o con el formulario.
 document.addEventListener("click", async (ev) => {
@@ -1036,9 +1067,31 @@ document.addEventListener("click", async (ev) => {
     caja.hidden = !caja.hidden;
     if (!caja.hidden) {
       const escrito = $("n-cliente").value.trim();
-      if (escrito && !clienteElegido()) $("nc-nombre").value = escrito;
-      $("nc-estado").textContent = ""; $("nc-nombre").focus();
+      if (escrito && !clienteElegido()) { $("nc-nombre").value = escrito; $("nc-lead-q").value = escrito; buscarLeads(escrito); }
+      else { $("nc-leads").innerHTML = ""; }
+      $("nc-estado").textContent = ""; $("nc-lead-q").focus();
     }
+    return;
+  }
+  // Elegir un lead (30/11/2026): si ya es cliente se elige ese; si no, queda como lead y se pasa a cliente al
+  // guardar el trabajo (con sus marcas a la cartera). La marca y el acta se completan si estaban vacías.
+  const ld = ev.target.closest("[data-elegir-lead]");
+  if (ld) {
+    const l = leadsSugeridos[Number(ld.dataset.elegirLead)], m = l.marcas[Number(ld.dataset.marca || 0)] || l.marcas[0];
+    if (l.cliente) {
+      $("n-cliente").value = `${l.cliente.nombre} · #${l.cliente.id}`;
+      $("n-cliente-ayuda").textContent = "✓ Ya era cliente: quedó elegido.";
+    } else {
+      const texto = `${l.titular} (lead)`;
+      $("n-cliente").value = texto;
+      sg.fuPendiente = { id: sg.fuPendiente?.id || null, clave: l.clave, texto };
+      $("n-cliente-ayuda").textContent = "Es un lead: al guardar se pasa a cliente (con sus marcas a la cartera).";
+    }
+    $("n-cliente-ayuda").classList.add("ok");
+    if (m && !$("n-marca").value.trim()) $("n-marca").value = m.denominacion || "";
+    if (m && !$("n-acta").value.trim()) $("n-acta").value = m.acta || "";
+    $("n-crear-cliente").hidden = true;
+    $("n-marca").focus();
     return;
   }
   if (!ev.target.closest("#nc-crear")) return;
