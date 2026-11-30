@@ -54,11 +54,29 @@ SERVICIOS = [
      "plazo": None, "auto_desde": 4,
      "etapas": ["Seña pagada", "Formulario y poder", "Informe enviado", "Marca publicada", "Marca en boletín",
                 "Marca en proyecto de resolución", "Concedida"]},
+    # Informe avanzado (30/11/2026): antes de que contraten la respuesta de vista o la negociación de la oposición,
+    # un informe pago que analiza el caso: ¿conviene responder la vista / negociar la oposición, o registrar una
+    # marca nueva (o desistir)? Sale $70.000 si es por una vista y $80.000 si es por una oposición, y se descuenta
+    # del saldo del servicio completo si después lo contratan. Se entrega en 7 a 10 días desde el pago: el plazo
+    # corre desde la fecha de pago (contratación), 10 días corridos, y queda cumplido con el informe entregado.
+    {"id": "informe_avanzado", "nombre": "Informe avanzado", "corto": "Informe avanzado", "color": "#0891b2",
+     "plazo": ("dias", 10), "plazo_desde": "contratacion", "cumple_en": 3,
+     "etapas": ["Pago recibido", "Análisis del caso", "Informe entregado", "Reunión de devolución",
+                "Decisión del cliente"]},
     {"id": "vigilancia", "nombre": "Vigilancia marcaria", "corto": "Vigilancia", "color": "#16a34a",
      "plazo": None,
      "etapas": ["Contratada", "Activa"]},
 ]
 POR_ID = {s["id"]: s for s in SERVICIOS}
+# Informe avanzado: sobre qué es (vista u oposición), su precio y a qué servicio completo lleva si lo contratan.
+INFORME_SOBRE = {
+    "vista": {"nombre": "Vista", "precio": 70000, "servicio": "vista"},
+    "oposicion": {"nombre": "Oposición", "precio": 80000, "servicio": "oposicion"},
+}
+
+
+def precio_texto(n):
+    return "$" + f"{int(n):,}".replace(",", ".")
 ESTADOS = ("activo", "cerrado")
 
 
@@ -71,7 +89,8 @@ def servicios_publicos():
     return [{"id": s["id"], "nombre": s["nombre"], "corto": s["corto"], "color": s["color"],
              "etapas": s["etapas"], "con_vencimiento": s["plazo"] is not None, "cumple_en": s.get("cumple_en"),
              "auto_desde": s.get("auto_desde"), "auto_etapas": s.get("auto_etapas") or [],
-             "permite_sin_cargo": bool(s.get("sin_cargo")),
+             "permite_sin_cargo": bool(s.get("sin_cargo")), "plazo_desde": s.get("plazo_desde"),
+             "es_informe_avanzado": s["id"] == "informe_avanzado",
              "plazo_texto": _plazo_texto(s["plazo"])} for s in SERVICIOS]
 
 
@@ -206,7 +225,7 @@ def sumar_meses(d, meses):
     return d.replace(year=anio, month=mes, day=min(d.day, calendar.monthrange(anio, mes)[1]))
 
 
-def vencimiento(sid, notificacion, plazo_presentar=None):
+def vencimiento(sid, notificacion, plazo_presentar=None, contratacion=None):
     """Fecha en que vence el plazo del trabajo, o None si el servicio no tiene o falta la notificación.
     Oposición que presentamos nosotros (sale de una alerta de vigilancia, 22/11/2026): mientras no haya
     notificación, vence el plazo para presentarla (30 días corridos desde la publicación de la marca nueva);
@@ -214,6 +233,8 @@ def vencimiento(sid, notificacion, plazo_presentar=None):
     s, n = servicio(sid), a_fecha(notificacion)
     if not s or not s["plazo"]:
         return None
+    if s.get("plazo_desde") == "contratacion":   # informe avanzado: desde la fecha de pago
+        n = a_fecha(contratacion)
     if not n:
         return a_fecha(plazo_presentar) if sid == "oposicion" else None
     unidad, cant = s["plazo"]
@@ -226,7 +247,8 @@ def plazo_cumplido(sid, etapa) -> bool:
     return bool(s and s.get("cumple_en") and int(etapa or 0) >= s["cumple_en"])
 
 
-def alerta(sid, notificacion, estado="activo", hoy=None, etapa=0, plazo_presentar=None, nos_oponemos=False):
+def alerta(sid, notificacion, estado="activo", hoy=None, etapa=0, plazo_presentar=None, nos_oponemos=False,
+           contratacion=None):
     """{nivel, texto, dias}. Niveles: vencido, rojo (≤3 días), amarillo (≤7), verde,
     falta (servicio con plazo sin notificación cargada), cumplido (la etapa ya cumplió el plazo),
     ninguno (sin vencimiento), cerrado."""
@@ -238,15 +260,22 @@ def alerta(sid, notificacion, estado="activo", hoy=None, etapa=0, plazo_presenta
         return {"nivel": "ninguno", "texto": "Sin vencimiento", "dias": None}
     if plazo_cumplido(sid, etapa):
         return {"nivel": "cumplido", "texto": "✓ " + s["etapas"][s["cumple_en"] - 1], "dias": None}
-    v = vencimiento(sid, notificacion, plazo_presentar)
+    v = vencimiento(sid, notificacion, plazo_presentar, contratacion)
     if not v:
+        if s.get("plazo_desde") == "contratacion":
+            return {"nivel": "falta", "texto": "Cargar fecha de pago", "dias": None}
         if nos_oponemos:
             return {"nivel": "falta", "texto": "Esperando la publicación", "dias": None}
         return {"nivel": "falta", "texto": "Cargar notificación", "dias": None}
     d = (v - hoy).days
     if d < 0:
+        if s.get("plazo_desde") == "contratacion":
+            return {"nivel": "vencido", "texto": f"Entrega atrasada {-d} día{'s' if d != -1 else ''}", "dias": d}
         return {"nivel": "vencido", "texto": f"Venció hace {-d} día{'s' if d != -1 else ''}", "dias": d}
-    texto = "Vence hoy" if d == 0 else ("Vence mañana" if d == 1 else f"Vence en {d} días")
+    if s.get("plazo_desde") == "contratacion":
+        texto = "Entregar hoy" if d == 0 else ("Entregar mañana" if d == 1 else f"Entregar en {d} días")
+    else:
+        texto = "Vence hoy" if d == 0 else ("Vence mañana" if d == 1 else f"Vence en {d} días")
     nivel = "rojo" if d <= 3 else ("amarillo" if d <= 7 else "verde")
     return {"nivel": nivel, "texto": texto, "dias": d}
 
@@ -310,10 +339,15 @@ def completar(t, hoy=None):
     nos_oponemos = bool(t.get("alerta_id"))
     t["nos_oponemos"] = nos_oponemos
     presentar = t.get("plazo_presentar") if nos_oponemos else None   # solo cuenta en las oposiciones que presentamos
-    t["vencimiento"] = vencimiento(t.get("servicio"), t.get("notificacion"), presentar)
+    t["vencimiento"] = vencimiento(t.get("servicio"), t.get("notificacion"), presentar, t.get("contratacion"))
     t["vence_presentar"] = bool(nos_oponemos and not t.get("notificacion") and t["vencimiento"])
     t["alerta"] = alerta(t.get("servicio"), t.get("notificacion"), t.get("estado") or "activo", hoy, etapa,
-                         presentar, nos_oponemos)
+                         presentar, nos_oponemos, t.get("contratacion"))
+    if t.get("servicio") == "informe_avanzado":
+        sobre = INFORME_SOBRE.get(t.get("informe_sobre") or "")
+        t["informe_sobre_nombre"] = sobre["nombre"] if sobre else None
+        t["informe_precio"] = sobre["precio"] if sobre else None
+        t["informe_precio_texto"] = precio_texto(sobre["precio"]) if sobre else None
     return t
 
 
@@ -355,6 +389,10 @@ TABLAS = [
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS etapa_inpi INTEGER",
     # Trámite sin cargo (27/11/2026): no se cobró seña (por ahora en Desistimiento).
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS sin_cargo BOOLEAN NOT NULL DEFAULT false",
+    # Informe avanzado (30/11/2026): si es por una vista o por una oposición (define el precio y a qué lleva),
+    # y de qué informe avanzado viene un trabajo (para descontar lo que ya pagó).
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS informe_sobre TEXT",
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS viene_de INTEGER REFERENCES trabajos(id) ON DELETE SET NULL",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_trabajos_alerta ON trabajos(alerta_id) WHERE alerta_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_trabajos_estado ON trabajos(estado)",
     """CREATE TABLE IF NOT EXISTS trabajos_bitacora (

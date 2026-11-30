@@ -34,6 +34,7 @@ TABLAS = [
 CANALES = {"mail": "Mail", "whatsapp": "WhatsApp"}
 SERVICIOS_PLANTILLA = {"registro": "Registro de marca", "oposicion": "Oposición", "vista": "Contestación de vista",
                        "oposicion_adm": "Oposición administrativa", "desistimiento": "Desistimiento",
+                       "informe_avanzado": "Informe avanzado",
                        "vigilancia": "Vigilancia marcaria",
                        "general": "General"}
 

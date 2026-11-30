@@ -141,7 +141,7 @@ function tarjeta(t) {
   const acta = t.acta_efectiva ? `<span class="acta" ${extra ? `title="También: ${esc(t.actas_extra.join(", "))}"` : ""}>Acta ${esc(t.acta_efectiva)}${extra ? ` +${extra}` : ""}</span>` : `<span class="acta">Sin acta</span>`;
   return `<button type="button" class="sg-card ${t.estado === "cerrado" ? "cerrado" : ""}" data-id="${t.id}" style="--sg-color:${s.color}">
     <div class="marca">${esc(t.marca)}</div>
-    <div class="cliente">${esc(t.cliente)}${t.sin_cargo ? ` <span class="sg-sin-cargo" title="Trámite sin cargo: no se cobró seña">Sin cargo</span>` : ""}</div>
+    <div class="cliente">${esc(t.cliente)}${t.sin_cargo ? ` <span class="sg-sin-cargo" title="Trámite sin cargo: no se cobró seña">Sin cargo</span>` : ""}${t.informe_sobre_nombre ? ` <span class="sg-sin-cargo sg-inf-av" title="Informe avanzado por ${esc(t.informe_sobre_nombre.toLowerCase())}: ${esc(t.informe_precio_texto)}, se descuenta si contrata el servicio completo">${esc(t.informe_sobre_nombre)} · ${esc(t.informe_precio_texto)}</span>` : ""}</div>
     ${t.nos_oponemos ? `<div class="sg-contra" title="Oposición que presentamos nosotros (sale de una alerta de vigilancia)">Nos oponemos a <b>${esc(t.contraparte || "marca nueva")}</b></div>` : ""}
     ${t.resultado_inpi ? `<div class="sg-resultado ${esc(t.resultado_inpi.nivel)}" title="${esc(t.resultado_inpi.explicacion)} (acta ${esc(t.resultado_inpi.acta)})">${t.resultado_inpi.icono} ${esc(t.resultado_inpi.titulo)}${t.resultado_inpi.fecha ? ` · ${esc(t.resultado_inpi.fecha.slice(0, 5))}` : ""}</div>` : ""}
     <div class="fila">${t.alerta?.nivel === "ninguno" ? `<span class="contratado">Contratado el ${fecha(t.contratacion)}</span>` : chipAlerta(t.alerta) + venc}${inf}</div>
@@ -287,7 +287,8 @@ function pintar() {
     if (s.id === "vigilancia") return columnaVigilancia(s, suyos);
     // Las columnas de servicios que no se usan no ocupan lugar (salvo que no haya nada cargado).
     if (!suyos.length && (sg.filtro || sg.q || !todos.some((t) => t.servicio === s.id))) return "";
-    const sub = s.con_vencimiento ? `Ordenado por vencimiento · ${esc(s.plazo_texto)} desde la notificación` : "Más nuevos arriba";
+    const sub = s.plazo_desde === "contratacion" ? "Ordenado por entrega · 7 a 10 días desde el pago"
+      : s.con_vencimiento ? `Ordenado por vencimiento · ${esc(s.plazo_texto)} desde la notificación` : "Más nuevos arriba";
     return `<section class="sg-col" data-col="${s.id}" data-n="${suyos.length}" style="--sg-color:${s.color}">
       <div class="sg-col-cab" draggable="true" title="Arrastrá para cambiar el orden de las columnas"><span class="agarre" aria-hidden="true">⠿</span><span class="punto" style="background:${s.color}"></span>${esc(s.nombre)}<span class="cant">${suyos.length}</span></div>
       <div class="sg-col-sub">${sub}</div>
@@ -487,7 +488,11 @@ function bloqueCuenta(t, s) {
   const caja = (nivel, l1, l2) => `<div class="sg-cuenta ${nivel}"><div class="det"><b>${l1}</b>${l2 ? `<br>${l2}` : ""}</div></div>`;
   if (a.nivel === "cerrado") return caja("cerrado", "Trabajo cerrado", "Ya no cuenta para los vencimientos.");
   if (a.nivel === "cumplido")
-    return caja("cumplido", `✓ ${esc(a.texto.replace("✓ ", ""))}`, t.vencimiento ? `El plazo vencía el ${fechaLarga(t.vencimiento)}` : "");
+    return caja("cumplido", `✓ ${esc(a.texto.replace("✓ ", ""))}`, t.vencimiento ? `${s.plazo_desde === "contratacion" ? "La entrega vencía" : "El plazo vencía"} el ${fechaLarga(t.vencimiento)}` : "");
+  if (s.plazo_desde === "contratacion") {   // informe avanzado: 7 a 10 días desde el pago
+    if (a.nivel === "falta") return caja("falta", "Falta la fecha de pago", "Cargala en Datos (Contratación) y la entrega se calcula sola: 10 días corridos.");
+    return caja(a.nivel, `${esc(a.texto)} <span class="fecha">(${fechaLarga(t.vencimiento)})</span>`, `Pagado el ${fecha(t.contratacion)} · se entrega en 7 a 10 días${t.notificacion ? ` · notificación de la ${t.informe_sobre === "oposicion" ? "oposición" : "vista"}: ${fecha(t.notificacion)}` : ""}`);
+  }
   if (a.nivel === "falta" && t.nos_oponemos)
     return caja("falta", `«${esc(t.contraparte || "La marca")}» todavía no salió publicada`, "Los 30 días corridos para presentar la oposición empiezan con la publicación: el panel los carga solo.");
   if (a.nivel === "falta")
@@ -630,6 +635,42 @@ function bloqueExpediente(d) {
       <button type="submit" class="sg-btn sg-btn-mini">Agregar</button></form>
     ${lineaTiempo(d)}</div>`;
 }
+
+// ── Informe avanzado → decisión del cliente (30/11/2026) ───────────────────────────────────────────────────
+// Con el informe entregado, el cliente decide: contratar la respuesta de vista / la negociación de la oposición,
+// desistir o registrar una marca nueva. El botón crea ese trabajo (con las actas y una nota para descontar lo que
+// pagó por el informe) y cierra el informe.
+function bloqueDecisionInforme(d) {
+  const t = d.trabajo;
+  if (t.servicio !== "informe_avanzado" || t.estado === "cerrado") return "";
+  const b = (serv, txt) => `<button type="button" class="sg-btn sg-btn-mini ${serv === t.informe_sobre ? "" : "sg-btn-suave"}" data-convertir="${serv}">${txt}</button>`;
+  return `<div class="sg-bloque sg-decision"><h3>🧭 Qué decidió el cliente</h3>
+    <p class="sg-exp-aviso">Al tocar una opción se crea ese trabajo en Seguimientos (con las actas${t.notificacion ? " y la notificación" : ""}) y este informe se cierra.
+      ${t.informe_precio_texto ? `Queda anotado que pagó <b>${esc(t.informe_precio_texto)}</b> por el informe, para descontarlo del saldo.` : "Cargá en Datos si es por una vista o una oposición para que quede el monto a descontar."}</p>
+    <div class="sg-escritos">
+      ${t.informe_sobre !== "oposicion" ? b("vista", "Contrata la respuesta de vista") : ""}
+      ${t.informe_sobre !== "vista" ? b("oposicion", "Contrata la negociación de la oposición") : ""}
+      ${b("registro", "Registra una marca nueva")}
+      ${b("desistimiento", "Desiste")}
+    </div></div>`;
+}
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-convertir]");
+  if (!b || !sg.abierto) return;
+  const serv = b.dataset.convertir, body = { servicio: serv };
+  if (serv === "registro") {
+    const m = prompt("¿Cómo se llama la marca nueva que va a registrar?");
+    if (!m || !m.trim()) return;
+    body.marca = m.trim();
+  } else if (!confirm(`¿Crear el trabajo «${b.textContent.trim()}» y cerrar este informe?`)) return;
+  b.disabled = true;
+  try {
+    const r = await pedir(`/api/trabajos/${sg.abierto}/convertir`, { method: "POST", body });
+    await cargar();
+    abrirFicha(r.id);
+    mostrarAviso("Listo: se creó el trabajo y quedó anotado lo pagado por el informe avanzado.");
+  } catch (e) { b.disabled = false; mostrarAviso(`No se pudo: ${e.message}`, "aviso"); }
+});
 
 // ── Escritos y documentos firmados (27/11/2026) ─────────────────────────────────────────────────────────────
 // Desde la ficha del trabajo se genera el poder, la toma de intervención o el desiste (con las actas del trabajo
@@ -835,6 +876,7 @@ function pintarFicha(d) {
       ${bloqueCuenta(t, s)}
       <div class="sg-bloque"><h3>Etapas <span class="der">${r ? `Estado: <b class="sg-estado-${esc(r.nivel)}">${r.icono} ${esc(r.titulo)}</b>` : t.proxima_etapa ? `Sigue: <b>${esc(t.proxima_etapa)}</b>` : "✓ Todas completas"}</span></h3>
         <ol class="sg-pasos">${pasos}</ol>${bloqueInpi}</div>
+      ${bloqueDecisionInforme(d)}
       ${bloqueDocumentos(d)}
       ${bloqueInformes(d)}
       ${bloqueExpediente(d)}
@@ -843,6 +885,9 @@ function pintarFicha(d) {
           <label>Servicio <select data-campo="servicio">${opServ}</select></label>
           <label>Acta <input type="text" inputmode="numeric" data-campo="acta" value="${esc(t.acta || "")}" placeholder="${t.acta_auto ? esc(t.acta_efectiva) + " (sola)" : "Sin presentar"}" />${(t.actas_extra || []).length ? `<small class="sg-actas-extra">También: ${t.actas_extra.map(linkActa).join(", ")}</small>` : ""}</label>
           <label>Contratación <input type="date" data-campo="contratacion" value="${esc(t.contratacion || "")}" /></label>
+          ${s.es_informe_avanzado ? `<label>Es por <select data-campo="informe_sobre"><option value="">—</option>
+            <option value="vista" ${t.informe_sobre === "vista" ? "selected" : ""}>Una vista ($70.000)</option>
+            <option value="oposicion" ${t.informe_sobre === "oposicion" ? "selected" : ""}>Una oposición ($80.000)</option></select></label>` : ""}
           ${s.permite_sin_cargo ? `<label class="sg-check"><input type="checkbox" data-campo="sin_cargo" ${t.sin_cargo ? "checked" : ""} /> Trámite sin cargo <small>(no se cobró seña)</small></label>` : ""}
           ${s.con_vencimiento ? `<label>Notificación <input type="date" data-campo="notificacion" value="${esc(t.notificacion || "")}" /></label>
           <label>Vencimiento <span class="calc">${t.vencimiento ? fecha(t.vencimiento, true) : "—"}</span></label>` : ""}
@@ -953,6 +998,7 @@ function actualizarNotif() {
   const s = servicioDe($("n-servicio").value);
   $("n-notif-label").hidden = !s.con_vencimiento;
   $("n-sin-cargo-label").hidden = !s.permite_sin_cargo;
+  $("n-sobre-label").hidden = !s.es_informe_avanzado;
 }
 
 async function crearTrabajo(ev) {
@@ -965,6 +1011,7 @@ async function crearTrabajo(ev) {
     contratacion: $("n-contratacion").value || null,
     notificacion: servicioDe($("n-servicio").value).con_vencimiento ? ($("n-notificacion").value || null) : null,
     sin_cargo: servicioDe($("n-servicio").value).permite_sin_cargo ? $("n-sin-cargo").checked : false,
+    informe_sobre: servicioDe($("n-servicio").value).es_informe_avanzado ? $("n-sobre").value : null,
     acta: $("n-acta").value || null, carpeta_drive: $("n-drive").value || null, notas: $("n-notas").value || null,
   };
   try {
@@ -1053,7 +1100,7 @@ document.addEventListener("change", (ev) => {
   const campo = c.dataset.campo;
   const valor = c.type === "checkbox" ? c.checked : (c.value.trim() || null);
   // Los campos que cambian cálculos o el diseño de la ficha la redibujan; el resto no (así no se pierde el foco).
-  guardar({ [campo]: valor }, ["servicio", "notificacion", "acta", "contratacion", "carpeta_drive", "comprobante", "sin_cargo"].includes(campo));
+  guardar({ [campo]: valor }, ["servicio", "notificacion", "acta", "contratacion", "carpeta_drive", "comprobante", "sin_cargo", "informe_sobre"].includes(campo));
 });
 
 // ── ↻ Actualizar INPI desde la ficha del trabajo (27/11/2026): lo mismo que el botón de la ficha de la marca en

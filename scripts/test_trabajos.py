@@ -517,6 +517,21 @@ class TomaIntervencion(unittest.TestCase):
         self.assertEqual(t[2]["informes"], [])
         self.assertEqual(t[0]["informes"][0]["nombre"], "Informe Oposición IA")
 
+    def test_informe_avanzado(self):
+        import datetime as dt
+        hoy = dt.date(2026, 11, 30)
+        t = tc.completar({"servicio": "informe_avanzado", "etapa": 1, "estado": "activo", "contratacion": "2026-11-25",
+                          "informe_sobre": "oposicion"}, hoy)
+        self.assertEqual(str(t["vencimiento"]), "2026-12-05")          # 10 días corridos desde el pago
+        self.assertEqual((t["alerta"]["nivel"], t["alerta"]["texto"]), ("amarillo", "Entregar en 5 días"))
+        self.assertEqual(t["informe_precio_texto"], "$80.000")
+        t = tc.completar({"servicio": "informe_avanzado", "etapa": 3, "estado": "activo", "contratacion": "2026-11-01",
+                          "informe_sobre": "vista"}, hoy)
+        self.assertEqual(t["alerta"]["nivel"], "cumplido")              # informe entregado
+        self.assertEqual(t["informe_precio_texto"], "$70.000")
+        t = tc.completar({"servicio": "informe_avanzado", "etapa": 1, "estado": "activo", "contratacion": "2026-11-10"}, hoy)
+        self.assertEqual(t["alerta"]["texto"], "Entrega atrasada 10 días")
+
     def test_etapa_automatica(self):
         for sid in tc.SERVICIOS_TOMA:
             s = tc.POR_ID[sid]

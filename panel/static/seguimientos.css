@@ -209,6 +209,7 @@
   .sg-tablero[data-col-movil="registro"] .sg-col[data-col="registro"],
   .sg-tablero[data-col-movil="desistimiento"] .sg-col[data-col="desistimiento"],
   .sg-tablero[data-col-movil="followups"] .sg-col[data-col="followups"],
+  .sg-tablero[data-col-movil="informe_avanzado"] .sg-col[data-col="informe_avanzado"],
   .sg-tablero[data-col-movil="vigilancia"] .sg-col[data-col="vigilancia"] { display: block; }
   .sg-tablero .sg-col-cab { display: none; }
   .sg-tablero .sg-col-sub { margin: 0 2px 8px; }
@@ -458,3 +459,7 @@
 .sg-fu-inf { display: flex; flex-direction: column; gap: 3px; }
 .sg-fu-inf a { font-size: 12.5px; color: #7c2d12; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 4px 8px; text-decoration: none; align-self: flex-start; }
 .sg-fu-inf a:hover { text-decoration: underline; }
+
+/* Informe avanzado (30/11/2026) */
+.sg-inf-av { background: #cffafe; color: #155e75; }
+.sg-decision .sg-escritos { margin-top: 6px; }
