@@ -463,3 +463,15 @@
 /* Informe avanzado (30/11/2026) */
 .sg-inf-av { background: #cffafe; color: #155e75; }
 .sg-decision .sg-escritos { margin-top: 6px; }
+
+/* Mover tarjetas entre columnas (30/11/2026) */
+.sg-card[draggable="true"] { cursor: grab; }
+.sg-card.arrastrando { opacity: .4; }
+.sg-col.destino-carta { outline: 2px dashed var(--sg-color, #2563eb); outline-offset: -3px; background: color-mix(in srgb, var(--sg-color, #2563eb) 6%, transparent); }
+.sg-soltar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  max-width: min(960px, 94vw); padding: 8px 10px; background: #fff; border: 1px solid var(--borde); border-radius: 12px; box-shadow: 0 10px 30px rgba(16,24,40,.18); font-size: 12.5px; }
+.sg-soltar[hidden] { display: none; }
+.sg-soltar > span:first-child { color: var(--gris); margin-right: 2px; }
+.sg-soltar-op { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px dashed var(--sg-color); color: var(--texto); }
+.sg-soltar-op .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--sg-color); pointer-events: none; }
+.sg-soltar-op.destino-carta { background: color-mix(in srgb, var(--sg-color) 15%, white); border-style: solid; }
