@@ -708,10 +708,16 @@ function bloqueExpediente(d) {
   } else if (!ex.en_cartera) {
     datos = `<p class="sg-exp-aviso">Acta <b>${linkActa(ex.acta)}</b>. Esta marca todavía no está en Clientes → Marcas, por eso no hay datos del INPI. Agregala ahí (en la ficha del cliente) y el expediente se completa solo.</p>`;
   } else {
-    const m = ex.marca;
+    // Una ficha de datos por acta, ordenadas por clase (30/11/2026, ITERRA: primero la 35 y después la 42).
     const celda = (k, v) => (v ? `<div><span>${k}</span><b>${esc(v)}</b></div>` : "");
-    datos = `<div class="sg-exp-datos">
-      <div><span>Acta</span><b>${linkActa(m.acta)}${ex.para_copiar ? botonCopiar(ex.para_copiar) : ""}${ex.automatica ? ` <small class="sg-quieto">(vinculada sola por el nombre)</small>` : ""}</b>
+    const principal = { ...ex.marca, en_cartera: true, para_copiar: ex.para_copiar, principal: true };
+    const todas = [principal, ...(ex.marcas_extra || [])]
+      .sort((a, b) => (Number(a.clase) || 99) - (Number(b.clase) || 99));
+    const varias = todas.length > 1;
+    const ficha = (m) => !m.en_cartera
+      ? `<p class="sg-exp-aviso">Acta <b>${linkActa(m.acta)}</b>: todavía no está en Clientes → Marcas, por eso no hay datos del INPI. Agregala en la ficha del cliente y se completa sola.</p>`
+      : `${varias ? `<div class="sg-exp-subtit">Clase ${esc(m.clase ?? "—")} · Acta ${esc(m.acta)}</div>` : ""}<div class="sg-exp-datos">
+      <div><span>Acta</span><b>${linkActa(m.acta)}${m.para_copiar ? botonCopiar(m.para_copiar) : ""}${m.principal && ex.automatica ? ` <small class="sg-quieto">(vinculada sola por el nombre)</small>` : ""}</b>
         <small class="sg-acta-links"><a href="#" data-grilla-inpi="${esc(m.acta)}">Grilla digital ↗</a></small></div>
       ${celda("Estado del trámite", m.estado_tramite)}
       ${celda("Último movimiento", [m.ultimo_movimiento, m.ultimo_movimiento_fecha && fecha(m.ultimo_movimiento_fecha)].filter(Boolean).join(" · "))}
@@ -721,6 +727,7 @@ function bloqueExpediente(d) {
       ${celda("Concedida", m.fecha_concesion && fecha(m.fecha_concesion))}
       ${m.tuvo_oposicion ? celda("Oposición", detalleOposicion(m.detalle_oposicion)) : ""}
     </div>`;
+    datos = todas.map(ficha).join("");
   }
   return `<div class="sg-bloque"><h3>📂 Expediente y bitácora</h3>${avisoResultado(d)}${datos}${listaSolicitudes(d)}
     <form class="sg-nota-nueva" id="form-nota"><textarea id="nota-texto" rows="1" placeholder="Agregar una nota… (@ para avisarle a alguien)" title="Enter: salto de línea · Cmd/Ctrl + Enter: guardar · *texto* en negrita · @usuario le avisa en su campanita" maxlength="50000"></textarea>
