@@ -112,23 +112,47 @@ def ordenar_servicios(servicios, orden):
     return sorted(servicios, key=clave)
 
 
+FOLLOWUP_DIAS = 3   # el follow-up (seguimiento de la charla y la propuesta) va 3 días después de la reunión
+
+
+def fecha_followup(fecha_reunion):
+    """3 días corridos después de la reunión; si cae sábado o domingo, el lunes (los feriados no se cuentan)."""
+    import datetime as _dt
+    d = fecha_reunion + _dt.timedelta(days=FOLLOWUP_DIAS)
+    while d.weekday() >= 5:
+        d += _dt.timedelta(days=1)
+    return d
+
+
 def tarjetas_followup(eventos, hechos, ahora):
-    """Eventos del calendario (con vínculos) → tarjetas de la columna Follow ups. Solo reuniones y llamadas con
-    hora (no recordatorios ni días enteros). Las pasadas con el follow-up ya hecho no aparecen. Orden: primero las
-    pasadas que esperan follow-up (la más vieja arriba), después hoy y las próximas."""
+    """Eventos del calendario (con vínculos) → tarjetas de la columna Follow ups (30/11/2026). Solo reuniones y
+    llamadas con hora (no recordatorios ni días enteros); las que ya tienen el follow-up hecho no aparecen.
+    El follow-up es 3 días después de la reunión (fecha_followup). Estados:
+      reunion  → la reunión todavía no pasó
+      espera   → ya pasó, el follow-up es más adelante
+      hoy      → hoy toca el follow-up
+      atrasado → el día del follow-up ya pasó y no se marcó como hecho
+    Orden: atrasados (el más viejo arriba), hoy, en espera y reuniones próximas, cada uno por fecha."""
     import datetime as _dt
     out = []
     hoy = ahora.date()
     for e in eventos:
         if e.get("tipo") not in (None, "evento") or e.get("todo_el_dia") or not e.get("hora"):
             continue
+        if e["id"] in hechos:
+            continue
         fecha = _dt.date.fromisoformat(e["fecha"])
         fin = _dt.datetime.combine(_dt.date.fromisoformat(e.get("fecha_fin") or e["fecha"]),
                                    _dt.time.fromisoformat(e.get("hora_fin") or e["hora"]), tzinfo=ahora.tzinfo)
-        paso = fin <= ahora
-        if paso and e["id"] in hechos:
-            continue
-        estado = "pasada" if paso else ("hoy" if fecha == hoy else "proxima")
+        fu = fecha_followup(fecha)
+        if fin > ahora:
+            estado = "reunion"
+        elif fu > hoy:
+            estado = "espera"
+        elif fu == hoy:
+            estado = "hoy"
+        else:
+            estado = "atrasado"
         quienes, clientes = [], []
         for v in e.get("vinculos") or []:
             nombre = v.get("cliente") or v.get("titular")
@@ -139,14 +163,15 @@ def tarjetas_followup(eventos, hechos, ahora):
         marcas = list(dict.fromkeys(v.get("denominacion") for v in (e.get("vinculos") or []) if v.get("denominacion")))
         out.append({"id": e["id"], "titulo": e.get("titulo") or "Reunión", "fecha": e["fecha"], "hora": e["hora"],
                     "hora_fin": e.get("hora_fin"), "dias": (fecha - hoy).days, "estado": estado,
+                    "fecha_followup": fu.isoformat(), "dias_followup": (fu - hoy).days,
                     "quien": ", ".join(quienes), "cliente_id": clientes[0] if len(clientes) == 1 else None,
                     "clave": next((v.get("clave") for v in (e.get("vinculos") or []) if v.get("clave") and not v.get("cliente_id")), None),
                     "marcas": marcas, "actas": e.get("actas") or [], "meet_url": e.get("meet_url"),
                     "modalidad": e.get("modalidad"), "lugar": e.get("lugar")})
-    orden_estado = {"pasada": 0, "hoy": 1, "proxima": 2}
+    orden_estado = {"atrasado": 0, "hoy": 1, "espera": 2, "reunion": 3}
     for t in out:
         t["informes"] = []
-    out.sort(key=lambda t: (orden_estado[t["estado"]], t["fecha"], t["hora"]))
+    out.sort(key=lambda t: (orden_estado[t["estado"]], t["fecha_followup"] if t["estado"] != "reunion" else t["fecha"], t["hora"]))
     return out
 
 

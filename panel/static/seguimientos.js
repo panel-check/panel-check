@@ -187,39 +187,50 @@ function columnaVigilancia(s, trabajos) {
 // Una tarjeta por cada reunión o llamada agendada en el Calendario (de las últimas 3 semanas y el próximo mes).
 // Las que ya pasaron quedan arriba, en ámbar, hasta que se marca «✓ Follow-up hecho».
 const DIAS_SEMANA = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
-function cuandoFollowup(f) {
-  if (f.estado === "hoy") return `Hoy ${f.hora}`;
-  if (f.dias === 1) return `Mañana ${f.hora}`;
-  if (f.dias === -1) return `Ayer ${f.hora}`;
-  const d = new Date(`${f.fecha}T12:00:00`);
-  const txt = `${DIAS_SEMANA[d.getDay()]} ${fecha(f.fecha)} ${f.hora}`;
-  return f.dias < 0 ? `${txt} · hace ${-f.dias} días` : txt;
+function diaCorto(iso) {
+  const d = new Date(`${iso}T12:00:00`);
+  return `${DIAS_SEMANA[d.getDay()]} ${fecha(iso)}`;
+}
+function cuandoReunion(f) {
+  if (f.dias === 0) return `hoy ${f.hora}`;
+  if (f.dias === 1) return `mañana ${f.hora}`;
+  if (f.dias === -1) return `ayer ${f.hora}`;
+  return `${diaCorto(f.fecha)} ${f.hora}`;
+}
+// El follow-up (seguimiento de la charla y la propuesta) es 3 días después de la reunión; si cae en fin de semana,
+// el lunes. 30/11/2026.
+function chipFollowup(f) {
+  if (f.estado === "reunion") return `<span class="sg-fu-chip azul">📅 Reunión ${esc(cuandoReunion(f))}</span>
+    <span class="sg-fu-sub">Follow-up el ${esc(diaCorto(f.fecha_followup))}</span>`;
+  const reunion = `<span class="sg-fu-sub">Reunión: ${esc(cuandoReunion(f))}</span>`;
+  if (f.estado === "hoy") return `<span class="sg-fu-chip ambar">📞 Follow-up hoy</span>${reunion}`;
+  if (f.estado === "atrasado") return `<span class="sg-fu-chip rojo">📞 Follow-up atrasado · era el ${esc(diaCorto(f.fecha_followup))}</span>${reunion}`;
+  return `<span class="sg-fu-chip">⏳ Follow-up el ${esc(diaCorto(f.fecha_followup))}${f.dias_followup === 1 ? " (mañana)" : ""}</span>${reunion}`;
 }
 function tarjetaFollowup(f) {
-  const pasada = f.estado === "pasada";
   const quien = f.quien || f.titulo;
   return `<article class="sg-card sg-fu ${f.estado}" style="--sg-color:#0ea5e9">
     <a class="sg-fu-abrir" href="/calendario?evento=${f.id}&fecha=${f.fecha}" title="Abrir la reunión en el Calendario">
       <div class="marca">${esc(quien)}</div>
       ${f.quien && f.titulo !== f.quien ? `<div class="cliente">${esc(f.titulo)}</div>` : ""}
       ${f.marcas.length ? `<div class="cliente">${esc(f.marcas.join(" · "))}</div>` : ""}
-      <span class="sg-fu-chip ${pasada ? "ambar" : f.estado === "hoy" ? "azul" : ""}">${pasada ? "📞 Hacer follow-up · " : "📅 "}${esc(cuandoFollowup(f))}</span>
+      ${chipFollowup(f)}
     </a>
     ${(f.informes || []).length ? `<div class="sg-fu-inf">${f.informes.map((i) => `<a href="/informes/${i.id}${i.c ? `?c=${encodeURIComponent(i.c)}` : ""}" target="_blank" rel="noopener" title="Abrir el informe${i.marca ? ` de ${esc(i.marca)}` : ""}">📄 ${esc(i.nombre)}${i.marca && f.marcas.length !== 1 ? ` · ${esc(i.marca)}` : ""}</a>`).join("")}</div>` : ""}
     <div class="sg-fu-acc">
-      ${pasada || f.estado === "hoy" ? `<button type="button" class="sg-btn sg-btn-mini" data-fu-hecho="${f.id}" title="Ya se hizo el seguimiento después de la reunión: la tarjeta sale de la columna">✓ Follow-up hecho</button>` : ""}
+      ${f.estado !== "reunion" ? `<button type="button" class="sg-btn ${f.estado === "espera" ? "sg-btn-suave " : ""}sg-btn-mini" data-fu-hecho="${f.id}" title="Ya se hizo el seguimiento de la charla y la propuesta: la tarjeta sale de la columna">✓ Follow-up hecho</button>` : ""}
       ${f.cliente_id ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.cliente_id}" data-cliente-popup="${f.cliente_id}">Cliente</a>`
         : f.clave ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="/titular/${encodeURIComponent(f.clave)}" target="_blank" rel="noopener">Lead</a>` : ""}
-      ${f.meet_url && !pasada ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="${esc(f.meet_url)}" target="_blank" rel="noopener">Meet</a>` : ""}
+      ${f.meet_url && f.estado === "reunion" ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="${esc(f.meet_url)}" target="_blank" rel="noopener">Meet</a>` : ""}
     </div></article>`;
 }
 function columnaFollowups(s) {
   if (sg.estado === "cerrado" || sg.filtro) return "";
   const fu = sg.datos.followups || [];
-  const pendientes = fu.filter((f) => f.estado === "pasada").length;
+  const pendientes = fu.filter((f) => f.estado === "hoy" || f.estado === "atrasado").length;
   return `<section class="sg-col" data-col="${s.id}" data-n="${fu.length}" style="--sg-color:${s.color}">
       <div class="sg-col-cab" draggable="true" title="Arrastrá para cambiar el orden de las columnas"><span class="agarre" aria-hidden="true">⠿</span><span class="punto" style="background:${s.color}"></span>${esc(s.nombre)}<span class="cant">${fu.length}</span></div>
-      <div class="sg-col-sub">Reuniones y llamadas del Calendario${pendientes ? ` · <b>${pendientes} esperan follow-up</b>` : ""}</div>
+      <div class="sg-col-sub">Seguimiento 3 días después de cada reunión del Calendario${pendientes ? ` · <b>${pendientes} para hacer hoy</b>` : ""}</div>
       <div class="sg-cards">${fu.map(tarjetaFollowup).join("") || '<div class="sg-col-vacia">No hay reuniones agendadas</div>'}</div>
     </section>`;
 }

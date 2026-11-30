@@ -487,20 +487,22 @@ class TomaIntervencion(unittest.TestCase):
     def test_followups_del_calendario(self):
         import datetime as dt
         from zoneinfo import ZoneInfo
-        ahora = dt.datetime(2026, 11, 30, 10, 0, tzinfo=ZoneInfo("America/Argentina/Buenos_Aires"))
+        ahora = dt.datetime(2026, 11, 30, 10, 0, tzinfo=ZoneInfo("America/Argentina/Buenos_Aires"))   # lunes
         ev = lambda i, f, h, hf, **k: {"id": i, "titulo": f"Reunión {i}", "fecha": f, "fecha_fin": f, "hora": h, "hora_fin": hf, "tipo": "evento", **k}
-        eventos = [ev(1, "2026-11-28", "15:00", "15:30", vinculos=[{"cliente": "Juan", "cliente_id": 3, "denominacion": "APEX"}]),
-                   ev(2, "2026-11-30", "09:00", "09:30"),                      # hoy, ya pasó
-                   ev(3, "2026-11-30", "16:00", "16:30"),                      # hoy, más tarde
-                   ev(4, "2026-12-02", "11:00", "11:30", vinculos=[{"titular": "Ana", "clave": "k1"}]),
+        eventos = [ev(1, "2026-11-27", "15:00", "15:30", vinculos=[{"cliente": "Juan", "cliente_id": 3, "denominacion": "APEX"}]),  # vie +3 = lun 30 (hoy)
+                   ev(2, "2026-11-30", "09:00", "09:30"),                      # hoy, ya pasó → follow-up jue 03/12
+                   ev(3, "2026-11-30", "16:00", "16:30"),                      # todavía no pasó
+                   ev(4, "2026-12-02", "11:00", "11:30", vinculos=[{"titular": "Ana", "clave": "k1"}]),  # mié +3 = sáb → lun 07/12
+                   ev(8, "2026-11-20", "10:00", "10:30"),                      # vie 20 +3 = lun 23: atrasado
                    ev(5, "2026-11-27", "10:00", "10:30"),                      # follow-up ya hecho
                    {**ev(6, "2026-12-01", None, None), "todo_el_dia": True},  # día entero: no
                    {**ev(7, "2026-12-01", "10:00", "10:30"), "tipo": "seguimiento"}]
         t = tc.tarjetas_followup(eventos, {5}, ahora)
-        self.assertEqual([x["id"] for x in t], [1, 2, 3, 4])
-        self.assertEqual([x["estado"] for x in t], ["pasada", "pasada", "hoy", "proxima"])
-        self.assertEqual((t[0]["quien"], t[0]["cliente_id"], t[0]["marcas"]), ("Juan", 3, ["APEX"]))
-        self.assertEqual((t[3]["quien"], t[3]["clave"]), ("Ana", "k1"))
+        self.assertEqual([x["id"] for x in t], [8, 1, 2, 3, 4])
+        self.assertEqual([x["estado"] for x in t], ["atrasado", "hoy", "espera", "reunion", "reunion"])
+        self.assertEqual([x["fecha_followup"] for x in t], ["2026-11-23", "2026-11-30", "2026-12-03", "2026-12-03", "2026-12-07"])
+        self.assertEqual((t[1]["quien"], t[1]["cliente_id"], t[1]["marcas"]), ("Juan", 3, ["APEX"]))
+        self.assertEqual((t[4]["quien"], t[4]["clave"]), ("Ana", "k1"))
         orden = [s["id"] for s in tc.ordenar_servicios([tc.COLUMNA_FOLLOWUPS] + tc.servicios_publicos(), ["registro"])]
         self.assertEqual(orden[:2], ["followups", "registro"])
 
