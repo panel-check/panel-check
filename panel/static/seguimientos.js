@@ -205,6 +205,7 @@ function tarjetaFollowup(f) {
       ${f.marcas.length ? `<div class="cliente">${esc(f.marcas.join(" · "))}</div>` : ""}
       <span class="sg-fu-chip ${pasada ? "ambar" : f.estado === "hoy" ? "azul" : ""}">${pasada ? "📞 Hacer follow-up · " : "📅 "}${esc(cuandoFollowup(f))}</span>
     </a>
+    ${(f.informes || []).length ? `<div class="sg-fu-inf">${f.informes.map((i) => `<a href="/informes/${i.id}${i.c ? `?c=${encodeURIComponent(i.c)}` : ""}" target="_blank" rel="noopener" title="Abrir el informe${i.marca ? ` de ${esc(i.marca)}` : ""}">📄 ${esc(i.nombre)}${i.marca && f.marcas.length !== 1 ? ` · ${esc(i.marca)}` : ""}</a>`).join("")}</div>` : ""}
     <div class="sg-fu-acc">
       ${pasada || f.estado === "hoy" ? `<button type="button" class="sg-btn sg-btn-mini" data-fu-hecho="${f.id}" title="Ya se hizo el seguimiento después de la reunión: la tarjeta sale de la columna">✓ Follow-up hecho</button>` : ""}
       ${f.cliente_id ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.cliente_id}" data-cliente-popup="${f.cliente_id}">Cliente</a>`
