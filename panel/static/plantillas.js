@@ -196,7 +196,7 @@
           <div class="pl-vista" id="pl-vista">${html(cuerpoFinal())}</div>
           <div class="pl-acciones">
             <button type="button" class="pl-btn pl-ppal" data-pl-copiar="cuerpo">📋 Copiar ${p.canal === "whatsapp" ? "mensaje" : "texto del mail"}</button>
-            ${p.canal === "mail" ? `<button type="button" class="pl-btn" data-pl-gmail title="Abre un mail nuevo en Gmail con el destinatario, el asunto y el texto">Abrir en Gmail ↗</button>
+            ${p.canal === "mail" ? `<button type="button" class="pl-btn" data-pl-gmail title="Abre un mail nuevo en Gmail con el destinatario y el asunto, y deja el texto copiado con formato: pegalo en el cuerpo con Cmd/Ctrl + V (así no se pierden las negritas)">Abrir en Gmail ↗</button>
               <label class="pl-cuenta" title="Con qué cuenta de Gmail se abre (el número que aparece en mail.google.com/mail/u/N, o el mail de la cuenta). Queda guardado en esta computadora.">Cuenta
                 <select data-pl-cuenta>${[0, 1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${String(n) === cuentaGmail() ? "selected" : ""}>/u/${n}</option>`).join("")}</select></label>`
               : (ctx.telefono ? '<button type="button" class="pl-btn" data-pl-wa>Abrir WhatsApp ↗</button>' : "")}
@@ -249,14 +249,16 @@
       return aviso(ok ? (faltan ? `Copiado (quedan ${faltan} dato${faltan > 1 ? "s" : ""} sin completar)` : "Copiado: pegalo en Gmail con Cmd/Ctrl + V") : "No se pudo copiar");
     }
     if (b.dataset.plGmail !== undefined) {
-      // Gmail recibe por el link el texto sin formato (sin negritas ni tabla); la versión con formato queda
-      // además copiada, por si se quiere pegar encima (Cmd/Ctrl + A y Cmd/Ctrl + V en el cuerpo).
-      await copiar(html(texto), plano(texto));
+      // 01/12/2026: el link de Gmail solo acepta texto sin formato (se perdían las negritas). Ahora se abre el mail
+      // nuevo con el destinatario y el asunto, y el texto CON formato queda copiado para pegarlo en el cuerpo.
+      const ok = await copiar(html(texto).replace(/<mark class="pl-falta">/g, "<mark>"), plano(texto));
       const para = document.querySelector("[data-pl-para]").value.trim();
       const asunto = document.querySelector("[data-pl-asunto]").value.trim();
-      const q = `view=cm&fs=1&to=${encodeURIComponent(para)}&su=${encodeURIComponent(asunto)}&body=${encodeURIComponent(plano(texto))}`;
+      const q = `view=cm&fs=1&to=${encodeURIComponent(para)}&su=${encodeURIComponent(asunto)}${ok ? "" : `&body=${encodeURIComponent(plano(texto))}`}`;
       window.open(`https://mail.google.com/mail/u/${encodeURIComponent(cuentaGmail())}/?${q}`, "_blank", "noopener");
-      return aviso("Abierto en Gmail con el texto (la versión con negritas quedó copiada)");
+      return aviso(ok
+        ? `Se abrió Gmail con el asunto: pegá el texto en el cuerpo con Cmd/Ctrl + V (va con negritas)${faltan ? `. Ojo: quedan ${faltan} dato${faltan > 1 ? "s" : ""} sin completar` : ""}`
+        : "Se abrió Gmail con el texto sin formato (no se pudo copiar la versión con negritas)");
     }
     if (b.dataset.plWa !== undefined) {
       let tel = String(estado.ctx.telefono || "").replace(/\D/g, "").replace(/^0/, "");
