@@ -419,7 +419,9 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
     @router.post("/api/clientes/{cliente_id}/notas")
     def nota_cliente(cliente_id: int, body: NotaCliente, usuario: str = Depends(verificar_login)):
         import trabajos_core as tc
-        texto = (body.texto or "").strip()[:4000]
+        import re as _re
+        # sin caracteres de control (el NUL de un texto pegado de un PDF daba error 500) y hasta 50.000 caracteres
+        texto = _re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", body.texto or "").strip()[:50000]
         if not texto:
             raise HTTPException(status_code=400, detail="La nota está vacía")
         with nueva_conexion() as conn:
