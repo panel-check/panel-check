@@ -204,9 +204,9 @@ function chipFollowup(f) {
   if (f.estado === "reunion") return `<span class="sg-fu-chip azul">📅 Reunión ${esc(cuandoReunion(f))}</span>
     <span class="sg-fu-sub">Follow-up el ${esc(diaCorto(f.fecha_followup))}</span>`;
   const reunion = `<span class="sg-fu-sub">${f.manual ? `Llamada: ${esc(f.dias === 0 ? "hoy" : f.dias === -1 ? "ayer" : diaCorto(f.fecha))}` : `Reunión: ${esc(cuandoReunion(f))}`}</span>`;
-  if (f.estado === "hoy") return `<span class="sg-fu-chip ambar">📞 Follow-up hoy</span>${reunion}`;
+  if (f.estado === "hoy") return `<span class="sg-fu-chip ambar">📞 Follow-up hoy${f.pospuesto ? " · pospuesto" : ""}</span>${reunion}`;
   if (f.estado === "atrasado") return `<span class="sg-fu-chip rojo">📞 Follow-up atrasado · era el ${esc(diaCorto(f.fecha_followup))}</span>${reunion}`;
-  return `<span class="sg-fu-chip">⏳ Follow-up el ${esc(diaCorto(f.fecha_followup))}${f.dias_followup === 1 ? " (mañana)" : ""}</span>${reunion}`;
+  return `<span class="sg-fu-chip">⏳ Follow-up el ${esc(diaCorto(f.fecha_followup))}${f.dias_followup === 1 ? " (mañana)" : ""}${f.pospuesto ? " · pospuesto" : ""}</span>${reunion}`;
 }
 // Los follow-ups creados a mano desde un informe (llamadas espontáneas) tienen id «m<n>». 30/11/2026.
 function urlFollowupHecho(id) {
@@ -216,7 +216,7 @@ function urlFollowupHecho(id) {
 function tarjetaFollowup(f) {
   const quien = f.quien || f.titulo;
   return `<article class="sg-card sg-fu ${f.estado}" style="--sg-color:#0ea5e9" draggable="true" data-mover-fu="${f.id}" title="Arrastrala a una columna de servicio para crearle el trabajo">
-    <a class="sg-fu-abrir" href="${f.manual ? (f.informe_id ? `/informes/${f.informe_id}` : "#") : `/calendario?evento=${f.id}&fecha=${f.fecha}`}" title="${f.manual ? "Abrir el informe desde el que se creó" : "Abrir la reunión en el Calendario"}">
+    <a class="sg-fu-abrir" href="${f.manual ? (f.informe_id ? `/informes/${f.informe_id}` : f.cliente_id ? `/clientes?cliente=${f.cliente_id}` : f.clave ? `/titular/${encodeURIComponent(f.clave)}` : "#") : `/calendario?evento=${f.id}&fecha=${f.fecha}`}" title="${f.manual ? (f.informe_id ? "Abrir el informe desde el que se creó" : "Abrir la ficha") : "Abrir la reunión en el Calendario"}">
       <div class="marca">${esc(quien)}</div>
       ${f.quien && f.titulo !== f.quien ? `<div class="cliente">${esc(f.titulo)}</div>` : ""}
       ${f.marcas.length ? `<div class="cliente">${esc(f.marcas.join(" · "))}</div>` : ""}
@@ -225,7 +225,9 @@ function tarjetaFollowup(f) {
     </a>
     ${(f.informes || []).length ? `<div class="sg-fu-inf">${f.informes.map((i) => `<a href="/informes/${i.id}${i.c ? `?c=${encodeURIComponent(i.c)}` : ""}" target="_blank" rel="noopener" title="Abrir el informe${i.marca ? ` de ${esc(i.marca)}` : ""}">📄 ${esc(i.nombre)}${i.marca && f.marcas.length !== 1 ? ` · ${esc(i.marca)}` : ""}</a>`).join("")}</div>` : ""}
     <div class="sg-fu-acc">
-      ${f.estado !== "reunion" ? `<button type="button" class="sg-btn ${f.estado === "espera" ? "sg-btn-suave " : ""}sg-btn-mini" data-fu-hecho="${f.id}" title="Ya se hizo el seguimiento de la charla y la propuesta: la tarjeta sale de la columna">✓ Follow-up hecho</button>` : ""}
+      ${f.estado !== "reunion" ? `<button type="button" class="sg-btn ${f.estado === "espera" ? "sg-btn-suave " : ""}sg-btn-mini" data-fu-hecho="${f.id}" title="Ya se hizo el seguimiento de la charla y la propuesta: anotá cómo salió (queda en el Historial) y la tarjeta sale de la columna">✓ Hecho</button>
+        <button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-fu-posponer="${f.id}" title="Correr el follow-up 1, 2 o 4 días">⏰ Posponer</button>` : ""}
+      ${f.manual ? `<button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-fu-editar="${f.id}" title="Editar el día de la llamada, la marca o la nota, o borrar el follow-up">✎</button>` : ""}
       ${f.cliente_id ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.cliente_id}" data-cliente-popup="${f.cliente_id}">Cliente</a>`
         : f.clave ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="/titular/${encodeURIComponent(f.clave)}" target="_blank" rel="noopener">Lead</a>` : ""}
       ${f.meet_url && f.estado === "reunion" ? `<a class="sg-btn sg-btn-suave sg-btn-mini" href="${esc(f.meet_url)}" target="_blank" rel="noopener">Meet</a>` : ""}
@@ -241,17 +243,91 @@ function columnaFollowups(s) {
       <div class="sg-cards">${fu.map(tarjetaFollowup).join("") || '<div class="sg-col-vacia">No hay reuniones agendadas</div>'}</div>
     </section>`;
 }
-document.addEventListener("click", async (ev) => {
-  const b = ev.target.closest("[data-fu-hecho]");
-  if (!b) return;
-  b.disabled = true;
-  try {
-    await pedir(urlFollowupHecho(b.dataset.fuHecho), { method: "POST" });
-    const id = String(b.dataset.fuHecho);
-    sg.datos.followups = (sg.datos.followups || []).filter((f) => String(f.id) !== id);
-    pintar();
-    mostrarAviso("Follow-up hecho: la tarjeta salió de la columna.");
-  } catch (e) { b.disabled = false; mostrarAviso(`No se pudo marcar: ${e.message}`, "aviso"); }
+// ── Follow ups: hecho (con resultado y deshacer), posponer y editar (30/11/2026) ──────────────────────────────
+const fuDe = (id) => (sg.datos.followups || []).find((f) => String(f.id) === String(id));
+function fuQuitar(id) { sg.datos.followups = (sg.datos.followups || []).filter((f) => String(f.id) !== String(id)); }
+function avisoDeshacer(texto, deshacer) {
+  let el = document.getElementById("sg-deshacer");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "sg-deshacer";
+    el.className = "sg-deshacer";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+  }
+  document.getElementById("aviso-panel")?.classList.remove("visible");   // que no se pisen los dos avisos
+  el.innerHTML = `<span>${esc(texto)}</span><button type="button">Deshacer</button>`;
+  el.hidden = false;
+  clearTimeout(avisoDeshacer._t);
+  avisoDeshacer._t = setTimeout(() => { el.hidden = true; }, 8000);
+  el.querySelector("button").onclick = async () => { el.hidden = true; clearTimeout(avisoDeshacer._t); await deshacer(); };
+}
+function dialogoHecho(f) {
+  let dlg = $("sg-fu-hecho-dlg");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "sg-fu-hecho-dlg";
+    dlg.className = "sg-fu-dlg";
+    document.body.appendChild(dlg);
+  }
+  const donde = f.cliente_id ? "el Historial del cliente" : f.clave ? "la actividad del lead (pestaña CRM)" : "";
+  dlg.innerHTML = `<form method="dialog" class="sg-fu-form">
+    <h3>✓ Follow-up hecho · ${esc(f.quien || f.titulo)}</h3>
+    <label>¿Cómo salió? <small>(opcional${donde ? `; queda en ${donde}` : ""})</small>
+      <textarea id="sg-fu-resultado" rows="3" maxlength="2000" placeholder="Ej.: le reenvié la propuesta, decide el lunes; no atiende, le escribí por WhatsApp…"></textarea></label>
+    <div class="sg-fu-dlg-acc"><button type="button" class="sg-btn sg-btn-suave" data-cancelar>Cancelar</button><button type="button" class="sg-btn" data-ok>Marcar hecho</button></div></form>`;
+  dlg.showModal();
+  dlg.querySelector("[data-cancelar]").onclick = () => dlg.close();
+  dlg.querySelector("[data-ok]").onclick = async (e) => {
+    e.target.disabled = true;
+    const cuerpo = { id: String(f.id), hecho: true, resultado: $("sg-fu-resultado").value || null,
+      cliente_id: f.cliente_id || null, clave: f.clave || null, marca: (f.marcas || []).join(" · ") || null };
+    try {
+      await pedir("/api/trabajos-followups/hecho", { method: "POST", body: cuerpo });
+      dlg.close();
+      fuQuitar(f.id);
+      pintar();
+      avisoDeshacer(`Follow-up de ${f.quien || f.titulo} hecho${donde ? `: quedó en ${donde}` : ""}.`, async () => {
+        try { await pedir("/api/trabajos-followups/hecho", { method: "POST", body: { id: String(f.id), hecho: false } }); await cargar(); mostrarAviso("Listo: el follow-up volvió a la columna."); }
+        catch (err) { mostrarAviso(`No se pudo deshacer: ${err.message}`, "aviso"); }
+      });
+    } catch (err) { e.target.disabled = false; mostrarAviso(`No se pudo marcar: ${err.message}`, "aviso"); }
+  };
+}
+function menuPosponer(b, f) {
+  document.querySelectorAll(".sg-fu-menu").forEach((m) => m.remove());
+  const m = document.createElement("div");
+  m.className = "sg-fu-menu";
+  m.innerHTML = [1, 2, 4].map((d) => `<button type="button" data-dias="${d}">+${d} día${d > 1 ? "s" : ""}</button>`).join("");
+  document.body.appendChild(m);
+  const r = b.getBoundingClientRect();
+  m.style.top = `${window.scrollY + r.bottom + 4}px`;
+  m.style.left = `${Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - m.offsetWidth - 8))}px`;
+  m.addEventListener("click", async (ev) => {
+    const o = ev.target.closest("[data-dias]");
+    if (!o) return;
+    m.remove();
+    try {
+      const res = await pedir("/api/trabajos-followups/posponer", { method: "POST",
+        body: { id: String(f.id), dias: Number(o.dataset.dias), fecha_followup: f.fecha_followup } });
+      await cargar();
+      mostrarAviso(`Follow-up pospuesto al ${diaCorto(res.fecha_followup)}.`);
+    } catch (err) { mostrarAviso(`No se pudo posponer: ${err.message}`, "aviso"); }
+  });
+  setTimeout(() => document.addEventListener("click", function cerrar(ev) {
+    if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("click", cerrar); }
+  }), 0);
+}
+document.addEventListener("click", (ev) => {
+  const h = ev.target.closest("[data-fu-hecho]");
+  if (h) { const f = fuDe(h.dataset.fuHecho); if (f) dialogoHecho(f); return; }
+  const p = ev.target.closest("[data-fu-posponer]");
+  if (p) { const f = fuDe(p.dataset.fuPosponer); if (f) menuPosponer(p, f); return; }
+  const e = ev.target.closest("[data-fu-editar]");
+  if (e && window.fuDialogo) {
+    const f = fuDe(e.dataset.fuEditar);
+    if (f) fuDialogo({ editar: { id: f.id, fecha: f.fecha, nota: f.nota, marca: (f.marcas || [])[0] || "" }, alListo: () => cargar() });
+  }
 });
 
 // ── Mover tarjetas entre columnas arrastrándolas (30/11/2026) ───────────────────────────────────────────────
@@ -1572,6 +1648,7 @@ window.addEventListener("message", (ev) => {
   if (ev.data.tipo === "panel-cerrar-cliente") cerrarClientePopup();
   // Desde la ficha del cliente abierta acá (27/11/2026): abrir uno de sus trabajos o el alta de uno nuevo
   if (ev.data.tipo === "panel-abrir-trabajo" && ev.data.id) { sg.abierto = Number(ev.data.id); cerrarClientePopup(); }
+  if (ev.data.tipo === "panel-followup") { cargar(); return; }   // follow-up creado desde la ficha del cliente (panel lateral)
   if (ev.data.tipo === "panel-nuevo-trabajo") { cerrarClientePopup(); nuevoConCliente(ev.data.cliente_id, ev.data.nombre); }
 });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && popupClienteAbierto()) cerrarClientePopup(); });

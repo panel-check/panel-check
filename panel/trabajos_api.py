@@ -680,9 +680,11 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             ahora = _dt.datetime.now(cal.TZ)
             eventos = cal.listar_eventos(cur, ahora.date() - _dt.timedelta(days=tc.FOLLOWUPS_DIAS_ATRAS),
                                          ahora.date() + _dt.timedelta(days=tc.FOLLOWUPS_DIAS_ADELANTE))
+            _tabla_followups_manuales(cur)
             cur.execute("SELECT evento_id FROM seguimiento_followups")
             hechos = {f["evento_id"] for f in cur.fetchall()}
-            _tabla_followups_manuales(cur)
+            cur.execute("SELECT evento_id, pospuesto_a FROM seguimiento_followups_pospuestos")
+            pospuestos = {f["evento_id"]: f["pospuesto_a"] for f in cur.fetchall()}
             cur.execute("SELECT * FROM seguimiento_followups_manuales WHERE hecho_en IS NULL ORDER BY fecha, id")
             manuales = cur.fetchall()
             cur.execute("RELEASE SAVEPOINT fu")
@@ -690,7 +692,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             cur.execute("ROLLBACK TO SAVEPOINT fu")
             print(f"[seguimientos] follow ups: {e}")
             return []
-        tarjetas = tc.ordenar_followups(tc.tarjetas_followup(eventos, hechos, ahora)
+        tarjetas = tc.ordenar_followups(tc.tarjetas_followup(eventos, hechos, ahora, pospuestos)
                                         + tc.tarjetas_followup_manuales(manuales, ahora.date()))
         # Los informes del lead o del cliente de cada reunión (los de esas marcas primero), para tenerlos a mano.
         claves = list({t["clave"] for t in tarjetas if t.get("clave")})
@@ -711,7 +713,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             tarjetas = [t for t in tarjetas if qq in " ".join([t["titulo"], t["quien"], *t["marcas"], *t["actas"]]).lower()]
         return tarjetas
 
-    # ── Follow ups a mano (30/11/2026): una llamada espontánea, creada desde la página de un informe ─────────────
+    # ── Follow ups a mano (30/11/2026): una llamada espontánea, creada desde un informe, un lead o un cliente ──
     def _tabla_followups_manuales(cur):
         cur.execute("""CREATE TABLE IF NOT EXISTS seguimiento_followups_manuales (
                            id          BIGSERIAL PRIMARY KEY,
@@ -726,79 +728,244 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                            creado_en   TIMESTAMPTZ NOT NULL DEFAULT now(),
                            hecho_por   TEXT,
                            hecho_en    TIMESTAMPTZ)""")
+        cur.execute("ALTER TABLE seguimiento_followups_manuales ADD COLUMN IF NOT EXISTS pospuesto_a DATE")
+        cur.execute("ALTER TABLE seguimiento_followups_manuales ADD COLUMN IF NOT EXISTS nota_cliente_id BIGINT")
+        cur.execute("ALTER TABLE seguimiento_followups_manuales ADD COLUMN IF NOT EXISTS actividad_id BIGINT")
+        # Los de las reuniones del Calendario: hecho (con la nota que dejó en el cliente o el lead) y pospuestos.
+        cur.execute("""CREATE TABLE IF NOT EXISTS seguimiento_followups (
+                           evento_id BIGINT PRIMARY KEY REFERENCES calendario_eventos(id) ON DELETE CASCADE,
+                           hecho_por TEXT, hecho_en TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        cur.execute("ALTER TABLE seguimiento_followups ADD COLUMN IF NOT EXISTS nota_cliente_id BIGINT")
+        cur.execute("ALTER TABLE seguimiento_followups ADD COLUMN IF NOT EXISTS actividad_id BIGINT")
+        cur.execute("""CREATE TABLE IF NOT EXISTS seguimiento_followups_pospuestos (
+                           evento_id    BIGINT PRIMARY KEY REFERENCES calendario_eventos(id) ON DELETE CASCADE,
+                           pospuesto_a  DATE NOT NULL,
+                           pospuesto_por TEXT,
+                           pospuesto_en TIMESTAMPTZ NOT NULL DEFAULT now())""")
+
+    def _hoy():
+        import datetime as _dt
+        import calendario_core as cal
+        return _dt.datetime.now(cal.TZ).date()
+
+    def _fecha(texto, defecto=None):
+        import datetime as _dt
+        if not texto:
+            return defecto
+        try:
+            return _dt.date.fromisoformat(str(texto)[:10])
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Fecha inválida")
+
+    def _id_followup(fid: str):
+        """«m12» → ("manual", 12); «345» → ("evento", 345)."""
+        s = str(fid or "").strip()
+        try:
+            return ("manual", int(s[1:])) if s.startswith("m") else ("evento", int(s))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Follow-up inválido")
 
     class FollowupManual(BaseModel):
-        informe_id: int
-        fecha: Optional[str] = None    # día de la llamada (por defecto, hoy)
+        informe_id: Optional[int] = None
+        cliente_id: Optional[int] = None
+        lead_clave: Optional[str] = None
+        quien: Optional[str] = None     # nombre del lead (si no hay cliente ni informe)
+        marca: Optional[str] = None
+        fecha: Optional[str] = None     # día de la llamada (por defecto, hoy)
         nota: Optional[str] = None
 
     @router.post("/api/trabajos-followups")
     def followup_crear(body: FollowupManual, usuario: str = Depends(verificar_login)):
-        """Crea un follow-up en la columna Follow ups a partir de un informe (la persona y la marca del informe)."""
-        import datetime as _dt
-        import calendario_core as cal
-        try:
-            fecha = _dt.date.fromisoformat(body.fecha) if body.fecha else _dt.datetime.now(cal.TZ).date()
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Fecha inválida")
+        """Crea un follow-up en la columna Follow ups: desde un informe (la persona y la marca del informe), desde la
+        ficha de un cliente o desde la de un lead."""
+        fecha = _fecha(body.fecha, _hoy())
         with conexion() as conn, rcur(conn) as cur:
-            cur.execute("SELECT id, marca, cliente_id, lead_clave, lead_nombre FROM informes_viabilidad WHERE id = %s",
-                        (body.informe_id,))
-            inf = cur.fetchone()
-            if not inf:
-                raise HTTPException(status_code=404, detail="No existe ese informe")
-            quien = inf.get("lead_nombre") or inf.get("lead_clave") or ""
-            if inf.get("cliente_id"):
-                cur.execute("SELECT nombre FROM clientes WHERE id = %s", (inf["cliente_id"],))
+            informe_id, cliente_id, clave = body.informe_id, body.cliente_id, (body.lead_clave or "").strip() or None
+            marca, quien = (body.marca or "").strip() or None, (body.quien or "").strip()
+            if informe_id:
+                cur.execute("SELECT id, marca, cliente_id, lead_clave, lead_nombre FROM informes_viabilidad WHERE id = %s",
+                            (informe_id,))
+                inf = cur.fetchone()
+                if not inf:
+                    raise HTTPException(status_code=404, detail="No existe ese informe")
+                cliente_id, clave = inf.get("cliente_id"), inf.get("lead_clave")
+                marca = marca or inf.get("marca")
+                quien = inf.get("lead_nombre") or inf.get("lead_clave") or quien
+            if not cliente_id and not clave:
+                raise HTTPException(status_code=400, detail="Falta de quién es el follow-up (cliente o lead)")
+            if cliente_id:
+                cur.execute("SELECT nombre FROM clientes WHERE id = %s", (cliente_id,))
                 c = cur.fetchone()
-                quien = (c and c["nombre"]) or quien
+                if not c:
+                    raise HTTPException(status_code=404, detail="No existe ese cliente")
+                quien = c["nombre"] or quien
             _tabla_followups_manuales(cur)
             cur.execute("""INSERT INTO seguimiento_followups_manuales
                                (informe_id, lead_clave, cliente_id, quien, marca, fecha, nota, creado_por)
                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                        (inf["id"], inf.get("lead_clave"), inf.get("cliente_id"), quien, inf.get("marca"), fecha,
+                        (informe_id, None if cliente_id else clave, cliente_id, quien or clave, marca, fecha,
                          (body.nota or "").strip() or None, usuario))
             nuevo = cur.fetchone()["id"]
             conn.commit()
         return {"ok": True, "id": nuevo, "fecha_followup": tc.fecha_followup(fecha).isoformat()}
 
-    @router.get("/api/trabajos-followups/informe/{informe_id}")
-    def followups_de_informe(informe_id: int, _: str = Depends(verificar_login)):
-        """Los follow-ups pendientes creados desde este informe (para mostrarlo en el botón)."""
+    @router.get("/api/trabajos-followups/de")
+    def followups_de(informe_id: Optional[int] = None, cliente_id: Optional[int] = None, lead_clave: Optional[str] = None,
+                     _: str = Depends(verificar_login)):
+        """Los follow-ups pendientes creados a mano para un informe, un cliente o un lead (para el botón)."""
+        donde, valor = (("informe_id", informe_id) if informe_id else ("cliente_id", cliente_id) if cliente_id
+                        else ("lead_clave", lead_clave) if lead_clave else (None, None))
+        if not donde:
+            return {"followups": []}
         with conexion() as conn, rcur(conn) as cur:
             _tabla_followups_manuales(cur)
-            cur.execute("""SELECT id, fecha FROM seguimiento_followups_manuales
-                           WHERE informe_id = %s AND hecho_en IS NULL ORDER BY fecha DESC""", (informe_id,))
+            cur.execute(f"""SELECT id, fecha, pospuesto_a FROM seguimiento_followups_manuales
+                            WHERE {donde} = %s AND hecho_en IS NULL ORDER BY coalesce(pospuesto_a, fecha) DESC""", (valor,))
             filas = cur.fetchall()
             conn.commit()
         return {"followups": [{"id": f["id"], "fecha": f["fecha"].isoformat(),
-                               "fecha_followup": tc.fecha_followup(f["fecha"]).isoformat()} for f in filas]}
+                               "fecha_followup": (f["pospuesto_a"] or tc.fecha_followup(f["fecha"])).isoformat()}
+                              for f in filas]}
 
-    @router.post("/api/trabajos-followups/manual/{fid}/hecho")
-    def followup_manual_hecho(fid: int, hecho: bool = True, usuario: str = Depends(verificar_login)):
+    @router.get("/api/trabajos-followups/informe/{informe_id}")
+    def followups_de_informe(informe_id: int, usuario: str = Depends(verificar_login)):
+        return followups_de(informe_id=informe_id, _=usuario)
+
+    class FollowupEdicion(BaseModel):
+        fecha: Optional[str] = None
+        nota: Optional[str] = None
+        marca: Optional[str] = None
+
+    @router.put("/api/trabajos-followups/manual/{fid}")
+    def followup_manual_editar(fid: int, body: FollowupEdicion, _: str = Depends(verificar_login)):
+        """Editar un follow-up creado a mano: día de la llamada (vuelve a contar los 3 días), nota y marca."""
         with conexion() as conn, rcur(conn) as cur:
             _tabla_followups_manuales(cur)
-            if hecho:
-                cur.execute("UPDATE seguimiento_followups_manuales SET hecho_en = now(), hecho_por = %s WHERE id = %s",
-                            (usuario, fid))
-            else:
-                cur.execute("UPDATE seguimiento_followups_manuales SET hecho_en = NULL, hecho_por = NULL WHERE id = %s",
-                            (fid,))
+            cur.execute("SELECT * FROM seguimiento_followups_manuales WHERE id = %s", (fid,))
+            f = cur.fetchone()
+            if not f:
+                raise HTTPException(status_code=404, detail="No existe ese follow-up")
+            fecha = _fecha(body.fecha, f["fecha"])
+            cur.execute("""UPDATE seguimiento_followups_manuales SET fecha = %s, nota = %s, marca = %s,
+                               pospuesto_a = CASE WHEN %s <> fecha THEN NULL ELSE pospuesto_a END
+                           WHERE id = %s""",
+                        (fecha, (body.nota or "").strip() or None,
+                         ((body.marca if body.marca is not None else f["marca"]) or "").strip() or None, fecha, fid))
             conn.commit()
         return {"ok": True}
+
+    @router.delete("/api/trabajos-followups/manual/{fid}")
+    def followup_manual_borrar(fid: int, _: str = Depends(verificar_login)):
+        with conexion() as conn, rcur(conn) as cur:
+            _tabla_followups_manuales(cur)
+            cur.execute("DELETE FROM seguimiento_followups_manuales WHERE id = %s", (fid,))
+            conn.commit()
+        return {"ok": True}
+
+    class FollowupPosponer(BaseModel):
+        id: str
+        dias: int
+        fecha_followup: Optional[str] = None   # el día que tiene ahora la tarjeta
+
+    @router.post("/api/trabajos-followups/posponer")
+    def followup_posponer(body: FollowupPosponer, usuario: str = Depends(verificar_login)):
+        """Corre el follow-up 1, 2 o 4 días (desde el día que tenía o desde hoy si ya pasó; fin de semana → lunes)."""
+        if body.dias not in tc.POSPONER_DIAS:
+            raise HTTPException(status_code=400, detail="Se puede posponer 1, 2 o 4 días")
+        tipo, n = _id_followup(body.id)
+        hoy = _hoy()
+        with conexion() as conn, rcur(conn) as cur:
+            _tabla_followups_manuales(cur)
+            if tipo == "manual":
+                cur.execute("SELECT fecha, pospuesto_a FROM seguimiento_followups_manuales WHERE id = %s", (n,))
+                f = cur.fetchone()
+                if not f:
+                    raise HTTPException(status_code=404, detail="No existe ese follow-up")
+                nueva = tc.fecha_pospuesta(f["pospuesto_a"] or tc.fecha_followup(f["fecha"]), hoy, body.dias)
+                cur.execute("UPDATE seguimiento_followups_manuales SET pospuesto_a = %s WHERE id = %s", (nueva, n))
+            else:
+                cur.execute("SELECT pospuesto_a FROM seguimiento_followups_pospuestos WHERE evento_id = %s", (n,))
+                p = cur.fetchone()
+                actual = (p and p["pospuesto_a"]) or _fecha(body.fecha_followup, hoy)
+                nueva = tc.fecha_pospuesta(actual, hoy, body.dias)
+                cur.execute("""INSERT INTO seguimiento_followups_pospuestos (evento_id, pospuesto_a, pospuesto_por)
+                               VALUES (%s, %s, %s)
+                               ON CONFLICT (evento_id) DO UPDATE SET pospuesto_a = EXCLUDED.pospuesto_a,
+                                   pospuesto_por = EXCLUDED.pospuesto_por, pospuesto_en = now()""", (n, nueva, usuario))
+            conn.commit()
+        return {"ok": True, "fecha_followup": nueva.isoformat()}
+
+    class FollowupHecho(BaseModel):
+        id: str
+        hecho: bool = True
+        resultado: Optional[str] = None
+        cliente_id: Optional[int] = None    # de la tarjeta (las de reuniones), para dejar la nota
+        clave: Optional[str] = None
+        marca: Optional[str] = None
+
+    def _nota_resultado(cur, usuario, cliente_id, clave, marca, resultado):
+        """Deja «📞 Follow-up hecho» (+ el resultado) en el Historial del cliente o en la actividad del lead.
+        Devuelve (nota_cliente_id, actividad_id)."""
+        texto = "📞 Follow-up hecho" + (f" ({marca})" if marca else "") + (f": {resultado}" if resultado else ".")
+        if cliente_id:
+            cur.execute("INSERT INTO clientes_notas (cliente_id, texto, usuario) VALUES (%s, %s, %s) RETURNING id",
+                        (cliente_id, texto, usuario))
+            return cur.fetchone()["id"], None
+        if clave:
+            cur.execute("INSERT INTO crm_actividad (clave, autor, tipo, texto) VALUES (%s, %s, 'nota', %s) RETURNING id",
+                        (clave, usuario, texto))
+            return None, cur.fetchone()["id"]
+        return None, None
+
+    def _borrar_nota_resultado(cur, nota_cliente_id, actividad_id):
+        if nota_cliente_id:
+            cur.execute("DELETE FROM clientes_notas WHERE id = %s", (nota_cliente_id,))
+        if actividad_id:
+            cur.execute("DELETE FROM crm_actividad WHERE id = %s", (actividad_id,))
+
+    @router.post("/api/trabajos-followups/hecho")
+    def followup_marcar(body: FollowupHecho, usuario: str = Depends(verificar_login)):
+        """Marca un follow-up como hecho, con una línea de resultado que queda en el Historial del cliente (o en la
+        actividad del lead), o lo deshace (vuelve a la columna y se borra esa nota)."""
+        tipo, n = _id_followup(body.id)
+        resultado = (body.resultado or "").strip()[:2000] or None
+        with conexion() as conn, rcur(conn) as cur:
+            _tabla_followups_manuales(cur)
+            if tipo == "manual":
+                cur.execute("SELECT * FROM seguimiento_followups_manuales WHERE id = %s", (n,))
+                f = cur.fetchone()
+                if not f:
+                    raise HTTPException(status_code=404, detail="No existe ese follow-up")
+                if body.hecho and not f["hecho_en"]:
+                    nc, act = _nota_resultado(cur, usuario, f["cliente_id"], f["lead_clave"], f["marca"], resultado)
+                    cur.execute("""UPDATE seguimiento_followups_manuales SET hecho_en = now(), hecho_por = %s,
+                                       nota_cliente_id = %s, actividad_id = %s WHERE id = %s""", (usuario, nc, act, n))
+                elif not body.hecho and f["hecho_en"]:
+                    _borrar_nota_resultado(cur, f["nota_cliente_id"], f["actividad_id"])
+                    cur.execute("""UPDATE seguimiento_followups_manuales SET hecho_en = NULL, hecho_por = NULL,
+                                       nota_cliente_id = NULL, actividad_id = NULL WHERE id = %s""", (n,))
+            else:
+                cur.execute("SELECT * FROM seguimiento_followups WHERE evento_id = %s", (n,))
+                f = cur.fetchone()
+                if body.hecho and not f:
+                    nc, act = _nota_resultado(cur, usuario, body.cliente_id, (body.clave or "").strip() or None,
+                                              body.marca, resultado)
+                    cur.execute("""INSERT INTO seguimiento_followups (evento_id, hecho_por, nota_cliente_id, actividad_id)
+                                   VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING""", (n, usuario, nc, act))
+                elif not body.hecho and f:
+                    _borrar_nota_resultado(cur, f.get("nota_cliente_id"), f.get("actividad_id"))
+                    cur.execute("DELETE FROM seguimiento_followups WHERE evento_id = %s", (n,))
+            conn.commit()
+        return {"ok": True}
+
+    # Rutas viejas (siguen andando: «Follow-up hecho» sin resultado y al crear un trabajo desde la tarjeta).
+    @router.post("/api/trabajos-followups/manual/{fid}/hecho")
+    def followup_manual_hecho(fid: int, hecho: bool = True, usuario: str = Depends(verificar_login)):
+        return followup_marcar(FollowupHecho(id=f"m{fid}", hecho=hecho), usuario)
 
     @router.post("/api/trabajos-followups/{evento_id}/hecho")
     def followup_hecho(evento_id: int, hecho: bool = True, usuario: str = Depends(verificar_login)):
-        """Marca el follow-up de una reunión como hecho (la tarjeta sale de la columna) o lo vuelve a abrir."""
-        with conexion() as conn, rcur(conn) as cur:
-            _followups(cur)   # asegura la tabla
-            if hecho:
-                cur.execute("INSERT INTO seguimiento_followups (evento_id, hecho_por) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                            (evento_id, usuario))
-            else:
-                cur.execute("DELETE FROM seguimiento_followups WHERE evento_id = %s", (evento_id,))
-            conn.commit()
-        return {"ok": True}
+        return followup_marcar(FollowupHecho(id=str(evento_id), hecho=hecho), usuario)
 
     def _resultados_inpi(cur, filas):
         """t["resultado_inpi"]: el último dictamen o resolución del INPI en las actas del trabajo (la principal y

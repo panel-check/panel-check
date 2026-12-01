@@ -19,6 +19,8 @@
   .mail-lead .previa-asunto { font-size: 13px; margin: 4px 0 6px; }
   .mail-lead iframe { width: 100%; height: 520px; border: 1px solid var(--borde); border-radius: 8px; background: #eef1f5; }
   .mail-lead .acciones { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+  .lead-fu-barra { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+  .lead-fu-btn { background: #fff; color: var(--azul); border: 1px solid var(--azul); border-radius: 8px; padding: 7px 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .mail-lead button.enviar { background: var(--azul); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer; }
   .mail-lead button.enviar:disabled { opacity: .5; cursor: not-allowed; }
   .mail-lead button.plegar { background: none; border: 0; color: var(--azul); font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
@@ -136,6 +138,7 @@
 
 <div id="zona-lead">
   <!-- Siempre a la vista: etapa, aviso de oposición y los dos resultados posibles del lead -->
+  <div class="lead-fu-barra"><button type="button" class="lead-fu-btn" id="lead-followup" hidden>📞 Crear follow-up</button></div>
   <div class="crm-box crm-ficha crm-cabecera" id="lead-cab" hidden></div>
 
   <div class="pestanas" id="pestanas" role="tablist" aria-label="Secciones de la ficha">
@@ -286,6 +289,7 @@
 <script src="/static/calendario_comun.js?v=9"></script>
 <script src="/static/crm.js?v=nc1"></script>
 <script src="/static/informes_comun.js?v=arch1"></script>
+<script src="/static/followup.js?v=fu2"></script>
 <script>
 // "Marcar contactado" también mueve la etapa del CRM: se recargan tabla y ficha.
 window.alRecargar = () => cargar({ conCRM: true });
@@ -355,6 +359,15 @@ async function cargar({ conCRM = true } = {}) {
       leadClave = data.clave_crm || null;
       leadNombre = data.titular || "";
       if (hayCRM) cargarInformesLead();
+      // Follow-up de una llamada espontánea con el lead (30/11/2026): va a Seguimientos → Follow ups.
+      const fuBtn = document.getElementById("lead-followup");
+      fuBtn.hidden = !hayCRM || typeof fuDialogo !== "function";
+      if (!fuBtn.hidden) {
+        fuBoton(fuBtn, { lead_clave: data.clave_crm });
+        fuBtn.onclick = () => fuDialogo({ lead_clave: data.clave_crm, quien: data.titular || "",
+          marcas: [...new Set((data.rows || []).map(r => r.denominacion_inpi || r.denominacion).filter(Boolean))],
+          alListo: () => fuBoton(fuBtn, { lead_clave: data.clave_crm }) });
+      }
       cab.hidden = false;
       if (hayCRM) {
         crmRenderFicha(document.getElementById("zona-lead"), data.clave_crm, {

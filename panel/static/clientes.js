@@ -733,9 +733,14 @@ async function abrirCliente(id) {
   $("cli-nuevo-trabajo").addEventListener("click", () => nuevoTrabajoPara(c));
   // Resumen: accesos a las otras solapas y acciones rápidas
   cont.querySelectorAll("[data-ir-tab]").forEach(b => b.addEventListener("click", () => irTab(b.dataset.irTab)));
+  if (window.fuBoton && $("cli-followup")) fuBoton($("cli-followup"), { cliente_id: c.id || id });
   cont.querySelectorAll("[data-res-accion]").forEach(b => b.addEventListener("click", () => {
     const a = b.dataset.resAccion;
     if (a === "trabajo") return nuevoTrabajoPara(c);
+    if (a === "followup" && window.fuDialogo) {   // 30/11/2026: follow-up de una llamada espontánea
+      return fuDialogo({ cliente_id: c.id || id, quien: c.nombre, marcas: [...new Set(d.marcas.map(m => m.denominacion).filter(Boolean))],
+        alListo: () => { fuBoton($("cli-followup"), { cliente_id: c.id || id }); if (enSeguimientos()) window.top.postMessage({ tipo: "panel-followup" }, location.origin); } });
+    }
     if (a === "mail" && window.Plantillas) {
       const activos = (d.trabajos || []).filter(t => t.estado === "activo");
       const t = activos.length === 1 ? activos[0] : null;   // con un solo trabajo abierto, la plantilla sale de ese servicio
@@ -770,6 +775,7 @@ function htmlResumenCliente(d, plazoLi) {
     <div class="cl-res-acciones">
       <button type="button" class="cl-btn" data-res-accion="trabajo">＋ Nuevo trabajo</button>
       <button type="button" class="cl-btn sec" data-res-accion="mail" title="Armar un mail o WhatsApp con una plantilla y los datos del cliente">✉️ Mail</button>
+      <button type="button" class="cl-btn sec" data-res-accion="followup" id="cli-followup" title="Después de una llamada que no está en el Calendario: crea la tarjeta en Seguimientos → Follow ups">📞 Crear follow-up</button>
       <button type="button" class="cl-btn sec" data-res-accion="poder">📄 Poder</button>
       <button type="button" class="cl-btn sec" data-res-accion="toma">📑 Toma de intervención</button>
       <button type="button" class="cl-btn sec" data-res-accion="desiste">🚫 Desiste</button>
