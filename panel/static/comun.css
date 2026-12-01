@@ -2298,3 +2298,9 @@ button.crm-chip.crm-chip-ir:hover { border-color: var(--azul); }
 .cl-doc-indice + .cl-doc-sec { border-top: 0; margin-top: 6px; }
 .vg-consumo-tag.vg-consumo-mal { border-color: #e2a3a3; background: #fdecec; color: #9b1c1c; }
 .vg-ia-problema { margin-top: 8px; border-color: #e2a3a3; background: #fdecec; color: #7a1717; }
+
+/* Formulario del cliente en Resumen (01/12/2026) */
+.cl-res-forms { background: #eef4ff; border: 1px solid #d6e4ff; border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; font-size: 13.5px; line-height: 1.5; }
+.cl-res-forms .cl-link { margin-left: 6px; }
+.cl-res-forms-otro { color: #b45309; }
+p.cl-res-forms-otro { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; font-size: 13px; }

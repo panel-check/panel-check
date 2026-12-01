@@ -156,6 +156,31 @@ def _limite_envios(ip: str):
         q.append(ahora)
 
 
+def formularios_de_cliente(cur, cliente_id: int) -> list:
+    """Formularios de un cliente (01/12/2026, ITERRA): los vinculados a él y también los que llegaron con su
+    mismo CUIT o mail pero quedaron en otro cliente (por ejemplo, un duplicado). Esos traen `otro_cliente_id`
+    y `otro_cliente_nombre`, para avisar en la ficha."""
+    cur.execute("SELECT cuit, email FROM clientes WHERE id = %s", (cliente_id,))
+    c = cur.fetchone() or {}
+    cuit = re.sub(r"\D", "", c.get("cuit") or "")
+    mail = (c.get("email") or "").strip().lower()
+    filas = respuestas_de(
+        cur,
+        "cliente_id = %s OR (%s <> '' AND regexp_replace(coalesce(datos->>'cuit', ''), '\\D', '', 'g') = %s) "
+        "OR (%s <> '' AND lower(trim(coalesce(datos->>'email', ''))) = %s)",
+        (cliente_id, cuit, cuit, mail, mail))
+    otros = {f["cliente_id"] for f in filas if f.get("cliente_id") and f["cliente_id"] != cliente_id}
+    nombres = {}
+    if otros:
+        cur.execute("SELECT id, nombre FROM clientes WHERE id = ANY(%s)", (list(otros),))
+        nombres = {r["id"]: r["nombre"] for r in cur.fetchall()}
+    for f in filas:
+        if f.get("cliente_id") != cliente_id:
+            f["otro_cliente_id"] = f.get("cliente_id")
+            f["otro_cliente_nombre"] = nombres.get(f.get("cliente_id"))
+    return filas
+
+
 def respuestas_de(cur, donde: str, val) -> list:
     """Respuestas con sus archivos (sin el contenido) y las respuestas en orden
     legible. También la usa la ficha del cliente (cartera_api)."""

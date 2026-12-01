@@ -647,7 +647,7 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                 novedades = cur.fetchall()
                 alertas = _alertas(cur, {"cliente_id": cliente_id}, limite=200)
                 referidos = _referidos(cur)
-                formularios = formularios_api.respuestas_de(cur, "cliente_id = %s", (cliente_id,))
+                formularios = formularios_api.formularios_de_cliente(cur, cliente_id)
                 cur.execute("SELECT id, datos, generado_por, generado_en FROM poderes_generados WHERE cliente_id = %s "
                             "ORDER BY generado_en DESC LIMIT 20", (cliente_id,))
                 poderes_cli = cur.fetchall()

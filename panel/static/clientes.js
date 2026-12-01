@@ -781,6 +781,8 @@ function htmlResumenCliente(d, plazoLi) {
       <button type="button" class="cl-btn sec" data-res-accion="desiste">🚫 Desiste</button>
       <button type="button" class="cl-btn sec" data-res-accion="informe">📄 Informes</button>
     </div>
+    ${(d.formularios || []).length ? `<div class="cl-res-forms">📝 ${d.formularios.slice(0, 3).map(f => `Formulario ${f.tipo_persona === "juridica" ? "de persona jurídica" : f.tipo_persona === "fisica" ? "de persona física" : ""} recibido el ${fmtFechaHora(f.recibido_en)}${f.archivos.length ? ` · 📎 ${f.archivos.length}` : ""}${f.estado === "nueva" ? " · <b>sin revisar</b>" : ""}${f.otro_cliente_id ? ` · <span class="cl-res-forms-otro">⚠ quedó en otro cliente (${esc(f.otro_cliente_nombre || "#" + f.otro_cliente_id)})</span>` : ""}`).join("<br>")}
+      <button type="button" class="cl-link" data-ir-tab="formularios">ver →</button></div>` : ""}
     <div class="cl-res-grid">
       <section class="cl-res-caja ancho"><h4>Trabajos en curso <button type="button" class="cl-link" data-ir-tab="trabajos">ver todos →</button></h4>
         ${htmlTrabajos(activos, d.servicios_trabajo) || '<p class="crm-gris">Ningún trabajo abierto en Seguimientos.</p>'}</section>
@@ -1901,6 +1903,8 @@ function abrirCajaInforme(clienteId, tipo) {
 }
 
 function htmlRespuesta(f, { enFicha = false } = {}) {
+  // 01/12/2026: un formulario con el mismo CUIT o mail que quedó vinculado a otro cliente (posible duplicado)
+  const otro = enFicha && f.otro_cliente_id ? `<p class="cl-res-forms-otro">⚠ Este formulario quedó vinculado a otro cliente (<a href="/clientes?cliente=${f.otro_cliente_id}&ctab=datos">${esc(f.otro_cliente_nombre || "#" + f.otro_cliente_id)}</a>) que tiene el mismo CUIT o mail: puede ser un duplicado. Si es el mismo, usá «🔗 Unir otro cliente a este» para pasar todo a un solo cliente.</p>` : "";
   const archivos = f.archivos.length ? `<div class="fm-archivos">${f.archivos.map(a => `
       <span class="fm-archivo"><span class="crm-gris">${esc(a.etiqueta)}:</span>
         <a href="/api/formularios/archivos/${a.id}?ver=1" target="_blank" rel="noopener">${esc(a.nombre)}</a>
@@ -1925,7 +1929,7 @@ function htmlRespuesta(f, { enFicha = false } = {}) {
         <button type="button" class="cl-btn peligro mini" data-fm="anular-link">Anular link</button></div></div>` : "";
   const aviso = f.aviso_enviado_en ? `mail enviado ${fmtFechaHora(f.aviso_enviado_en)}`
     : f.aviso_error ? `<span class="crm-error" style="padding:0" title="${esc(f.aviso_error)}">mail pendiente (se reintenta solo)</span>` : "mail pendiente (se envía en minutos)";
-  return `<div class="fm-resp cl-caja" data-resp="${f.id}">
+  return `<div class="fm-resp cl-caja" data-resp="${f.id}">${otro}
     <div class="fm-cab"><strong>${esc(f.tipo_legible)}</strong> · recibido ${fmtFechaHora(f.recibido_en)}
       ${f.estado === "nueva" ? '<span class="cl-tag azul">Nueva</span>' : f.estado === "archivada" ? '<span class="cl-tag">Archivada</span>' : `<span class="cl-tag ok" title="${esc(f.revisado_por || "")}">Revisada</span>`}
       ${f.cliente_nuevo ? '<span class="cl-tag">creó el cliente</span>' : '<span class="cl-tag">actualizó datos del cliente</span>'}
