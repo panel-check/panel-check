@@ -1159,6 +1159,23 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                 "WHERE cliente_id = %s AND archivado_en IS NULL ORDER BY generado_en DESC LIMIT 50", (t["cliente_id"],))
             informes, otros_informes = tc.separar_informes(t, cur.fetchall())
             documentos = _documentos(cur, tid)
+            # Formularios que completó el cliente (01/12/2026, ITERRA): con sus archivos, para verlos desde el trabajo.
+            formularios = []
+            try:
+                import formularios_api
+                cur.execute("SAVEPOINT forms")
+                for f in formularios_api.formularios_de_cliente(cur, t["cliente_id"]):
+                    d = f.get("datos") or {}
+                    formularios.append({
+                        "id": f["id"], "recibido_en": f["recibido_en"], "tipo_persona": f.get("tipo_persona"),
+                        "estado": f.get("estado"), "marca": d.get("marca_nombre") or d.get("empresa_nombre"),
+                        "nombre": d.get("nombre"), "otro_cliente_id": f.get("otro_cliente_id"),
+                        "otro_cliente_nombre": f.get("otro_cliente_nombre"),
+                        "archivos": [{"id": a["id"], "nombre": a["nombre"]} for a in (f.get("archivos") or [])]})
+                cur.execute("RELEASE SAVEPOINT forms")
+            except Exception as e:
+                cur.execute("ROLLBACK TO SAVEPOINT forms")
+                print(f"[seguimientos] formularios del cliente: {e}")
             # Otros trabajos del mismo cliente (27/11/2026): para saltar de uno a otro sin volver al tablero.
             cur.execute("SELECT id, marca, servicio, estado, etapa, sin_cargo FROM trabajos WHERE cliente_id = %s AND id <> %s "
                         "ORDER BY (estado = 'activo') DESC, contratacion DESC NULLS LAST, id DESC LIMIT 20", (t["cliente_id"], tid))
@@ -1166,7 +1183,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                      for f in (tc.completar(dict(x)) for x in cur.fetchall())]
         return {"otros_trabajos": otros, "trabajo": t, "expediente": expediente, "bitacora": bitacora, "inpi": inpi, "solicitudes": solicitudes,
                 "informes": informes, "otros_informes": otros_informes, "documentos": documentos,
-                "tipos_documento": td.TIPOS,
+                "formularios": formularios, "tipos_documento": td.TIPOS,
                 "servicios": tc.servicios_publicos(), "notion_procesos": tc.NOTION_PROCESOS}
 
     @router.post("/api/trabajos")

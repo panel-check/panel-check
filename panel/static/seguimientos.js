@@ -872,6 +872,18 @@ function escritosDelServicio(servicio) {
 function tipoDocPorDefecto(servicio) { return servicio === "desistimiento" ? "desiste" : "poder"; }
 function tamano(b) { return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`; }
 
+// Formularios que completó el cliente (01/12/2026, ITERRA): fecha, tipo, archivos y link a las respuestas.
+function bloqueFormularios(d) {
+  const fs = d.formularios || [], t = d.trabajo;
+  if (!fs.length) return "";
+  const tipo = { fisica: "persona física", juridica: "persona jurídica" };
+  return `<section class="sg-bloque sg-forms"><h3>📝 Formulario del cliente</h3><ul class="sg-docs">${fs.map((f) => `<li>
+      <div><b>Recibido el ${fecha(String(f.recibido_en).slice(0, 10))}</b>${f.tipo_persona ? ` · ${esc(tipo[f.tipo_persona] || f.tipo_persona)}` : ""}${f.marca ? ` · ${esc(f.marca)}` : ""}${f.estado === "nueva" ? ' <span class="sg-chip-nuevo">sin revisar</span>' : ""}
+        ${f.archivos.length ? `<br><small>📎 ${f.archivos.map((a) => `<a href="/api/formularios/archivos/${a.id}?ver=1" target="_blank" rel="noopener">${esc(a.nombre)}</a>`).join(" · ")}</small>` : ""}
+        ${f.otro_cliente_id ? `<br><small class="sg-forms-otro">⚠ Llegó vinculado a otro cliente (${esc(f.otro_cliente_nombre || "#" + f.otro_cliente_id)}), con el mismo CUIT o mail: puede ser un duplicado. <a href="/clientes?cliente=${f.otro_cliente_id}&ctab=datos" target="_blank" rel="noopener">Abrirlo</a></small>` : ""}</div>
+      <span class="acc"><a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.otro_cliente_id || t.cliente_id}&ctab=formularios" target="_blank" rel="noopener" title="Ver todas las respuestas en la ficha del cliente">Ver respuestas</a></span></li>`).join("")}</ul></section>`;
+}
+
 function bloqueDocumentos(d) {
   const t = d.trabajo, docs = d.documentos || [], tipos = d.tipos_documento || {};
   const botones = escritosDelServicio(t.servicio).map((k) =>
@@ -1060,6 +1072,7 @@ function pintarFicha(d) {
       <div class="sg-bloque"><h3>Etapas <span class="der">${r ? `Estado: <b class="sg-estado-${esc(r.nivel)}">${r.icono} ${esc(r.titulo)}</b>` : t.proxima_etapa ? `Sigue: <b>${esc(t.proxima_etapa)}</b>` : "✓ Todas completas"}</span></h3>
         <ol class="sg-pasos">${pasos}</ol>${bloqueInpi}</div>
       ${bloqueDecisionInforme(d)}
+      ${bloqueFormularios(d)}
       ${bloqueDocumentos(d)}
       ${bloqueInformes(d)}
       ${bloqueExpediente(d)}
