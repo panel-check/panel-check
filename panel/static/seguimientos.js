@@ -1571,6 +1571,8 @@ function contextoMail() {
     marca: t.marca, acta: t.acta_efectiva, clase: ppal.clase ?? ex.clase, tipo: ppal.tipo_texto || ex.tipo,
     clases: [...new Set(sols.map((m) => m.clase).filter((x) => x != null))].join(", ") || (ppal.clase ?? ex.clase),
     fecha_publicacion: ex.fecha_publicacion, fecha_concesion: ex.fecha_concesion, fecha_vencimiento: ex.fecha_vencimiento_marca,
+    // cuántas oposiciones / vistas (para elegir singular o plural en las plantillas); hoy solo lo sabe el informe avanzado
+    oposiciones: t.informe_oposiciones || null, vistas: t.informe_vistas || null,
   };
 }
 document.addEventListener("click", (ev) => {

@@ -347,13 +347,15 @@ Saludos,"""},
 # `plantillas_cargas`): si después se borran o se editan en el panel, no vuelven.
 PLANTILLAS_AGREGADAS = [
     # 01/12/2026: propuesta del informe avanzado cuando la marca recibió una oposición.
-    {"clave": "panel:opo-informe-avanzado", "servicio": "oposicion", "para_etapa": 0, "canal": "mail", "orden": 1.5,
+    # v2: asunto fijo, singular/plural según la cantidad de oposiciones, PDF adjunto, título por clase.
+    {"clave": "panel:opo-informe-avanzado", "version": 2, "servicio": "oposicion", "para_etapa": 0, "canal": "mail",
+     "orden": 1.5,
      "titulo": "Oposición: propuesta de informe avanzado",
-     "asunto": "Informe avanzado por la oposición a tu marca [marca]",
-     "cuando": "Después de la charla con el cliente cuya marca recibió una oposición, para arrancar con el informe avanzado ($80.000 por oposición, que se descuenta del servicio).",
+     "asunto": "Oposición a [marca] – Informe avanzado y opciones de gestión",
+     "cuando": "Después de la charla con el cliente cuya marca recibió una o más oposiciones, para arrancar con el informe avanzado ($80.000 por oposición, que se descuenta del servicio). Adjuntar el PDF con el detalle del servicio de nueva marca.",
      "cuerpo": """[nombre], buenos días.
 
-En base a lo conversado, te comparto los detalles para comenzar con el informe avanzado correspondiente a la oposición recibida para la marca [marca].
+En base a lo conversado, te comparto los detalles para comenzar con el informe avanzado correspondiente a [la oposición recibida / las oposiciones recibidas] para la marca [marca].
 
 - **Inversión:** $80.000 por cada oposición recibida (este importe se bonificará al 100 % y se descontará del servicio que decidas contratar posteriormente).
 - **Plazo de entrega:** entre 7 y 10 días hábiles a partir del cierre del plazo de oposiciones y de la acreditación del pago.
@@ -365,36 +367,52 @@ Para que cuentes con el panorama completo desde el inicio, te adelanto los honor
 
 - Honorarios: $350.000 por oposición (incluye hasta 3 horas de gestión profesional por cada una; en caso de requerir instancias adicionales, se presupuestará su continuidad).
 
-**2. Presentación de una nueva marca (Plan B):** si el informe sugiere que la negociación tiene bajas probabilidades de éxito o preferís no avanzar por esa vía y directamente proceder con una nueva marca, realizamos la búsqueda de viabilidad de la denominación y presentamos una nueva solicitud.
+**2. Presentación de una nueva marca (Plan B):** si el informe sugiere que la negociación tiene bajas probabilidades de éxito o preferís no avanzar por esa vía y directamente proceder con una nueva marca, realizamos la búsqueda de viabilidad de la denominación y presentamos una nueva solicitud. Adjunto PDF con el detalle completo del servicio.
 
 - Honorarios: $180.000 + tasas oficiales del INPI (por cada clase a registrar).
-- El título se gestiona una vez concedida la marca y tiene costo adicional (valor diciembre 2026: $105.000).
+- El título se gestiona una vez concedida la marca y tiene costo adicional (valor diciembre 2026: $105.000 por cada clase).
 - Desistimiento (opcional): si fuera necesario desistir de la solicitud anterior, los honorarios por dicho trámite son de $90.000 en cada acta.
 
 **3. Defensa administrativa ante el INPI:** si no se logra un acuerdo privado y el oponente sostiene su reclamo, se puede contestar el traslado formalmente ante el organismo. Esta instancia conlleva honorarios y tasas oficiales adicionales y, dados los antecedentes que analizamos, no es nuestra primera recomendación.
 
 **¿Cómo avanzamos?**
-Una vez que tengas definido con cuáles de las opciones deseás avanzar, te enviaremos un formulario que necesitamos que completes con el mayor detalle posible en la descripción de los productos y/o servicios. Usaremos esa información para redactar los fundamentos del acuerdo o la presentación de una nueva solicitud de marca.
-Además, te enviaremos el monto y los datos para la transferencia inicial del 50 %."""},
+Una vez que tengas definido con cuáles de las opciones deseás avanzar, te enviaremos un formulario que necesitamos que completes con el mayor detalle posible en la descripción de los productos y/o servicios.
+Además, te enviaremos el monto y los datos para la transferencia inicial del 50 %.
+
+Quedo atenta ante cualquier duda."""},
 ]
 
 
 def cargar_agregadas(cur):
-    """Carga las PLANTILLAS_AGREGADAS que nunca se cargaron. Devuelve cuántas cargó."""
+    """Carga las PLANTILLAS_AGREGADAS que nunca se cargaron y actualiza las que tienen una versión nueva
+    (`version` mayor que la anotada): esa actualización pisa la plantilla una sola vez. Devuelve cuántas tocó."""
     cur.execute("""CREATE TABLE IF NOT EXISTS plantillas_cargas (
                        clave     TEXT PRIMARY KEY,
                        cargada_en TIMESTAMPTZ NOT NULL DEFAULT now())""")
+    cur.execute("ALTER TABLE plantillas_cargas ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1")
     n = 0
     for p in PLANTILLAS_AGREGADAS:
-        cur.execute("INSERT INTO plantillas_cargas (clave) VALUES (%s) ON CONFLICT DO NOTHING RETURNING clave", (p["clave"],))
-        if not cur.fetchone():
-            continue   # ya se cargó alguna vez
-        cur.execute(
-            """INSERT INTO plantillas (titulo, servicio, para_etapa, canal, asunto, cuando, cuerpo, orden, clave_carga, modificado_por)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'carga del panel') ON CONFLICT (clave_carga) DO NOTHING""",
-            (p["titulo"], p["servicio"], p["para_etapa"], p["canal"], p["asunto"] or None, p["cuando"], p["cuerpo"],
-             p["orden"], p["clave"]))
-        n += 1
+        version = p.get("version", 1)
+        valores = (p["titulo"], p["servicio"], p["para_etapa"], p["canal"], p["asunto"] or None, p["cuando"],
+                   p["cuerpo"], p["orden"])
+        cur.execute("INSERT INTO plantillas_cargas (clave, version) VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING clave",
+                    (p["clave"], version))
+        if cur.fetchone():   # primera vez
+            cur.execute(
+                """INSERT INTO plantillas (titulo, servicio, para_etapa, canal, asunto, cuando, cuerpo, orden, clave_carga, modificado_por)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'carga del panel') ON CONFLICT (clave_carga) DO NOTHING""",
+                valores + (p["clave"],))
+            n += 1
+            continue
+        cur.execute("""UPDATE plantillas_cargas SET version = %s, cargada_en = now()
+                       WHERE clave = %s AND version < %s RETURNING clave""", (version, p["clave"], version))
+        if cur.fetchone():   # versión nueva: se actualiza si la plantilla sigue existiendo
+            cur.execute(
+                """UPDATE plantillas SET titulo = %s, servicio = %s, para_etapa = %s, canal = %s, asunto = %s, cuando = %s,
+                          cuerpo = %s, orden = %s, modificado_en = now(), modificado_por = 'carga del panel'
+                   WHERE clave_carga = %s""",
+                valores + (p["clave"],))
+            n += 1
     return n
 
 

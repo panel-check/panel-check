@@ -30,12 +30,17 @@ class Carga(unittest.TestCase):
 
     def test_carga_solo_con_la_tabla_vacia(self):
         class Cur:
-            def __init__(s, n): s.n, s.sql, s.cargas, s.ultimo = n, [], set(), None
+            def __init__(s, n): s.n, s.sql, s.cargas, s.ultimo = n, [], {}, None
             def execute(s, sql, val=None):
                 s.sql.append(sql)
                 if "INSERT INTO plantillas_cargas" in sql:
                     s.ultimo = None if val[0] in s.cargas else (val[0],)
-                    s.cargas.add(val[0])
+                    s.cargas.setdefault(val[0], val[1])
+                elif "UPDATE plantillas_cargas" in sql:
+                    version, clave = val[0], val[1]
+                    s.ultimo = (clave,) if s.cargas.get(clave, 99) < version else None
+                    if s.ultimo:
+                        s.cargas[clave] = version
                 elif "COUNT(*)" in sql:
                     s.ultimo = (s.n,)
             def fetchone(s): return s.ultimo
@@ -57,6 +62,26 @@ class Carga(unittest.TestCase):
         self.assertEqual((opo["servicio"], opo["para_etapa"]), ("oposicion", 0))
         self.assertIn("[nombre]", opo["cuerpo"])
         self.assertIn("[marca]", opo["cuerpo"])
+        self.assertEqual(opo["asunto"], "Oposición a [marca] – Informe avanzado y opciones de gestión")
+        self.assertIn("[la oposición recibida / las oposiciones recibidas]", opo["cuerpo"])
+
+    def test_version_nueva_actualiza_una_vez(self):
+        class Cur:
+            def __init__(s): s.sql, s.ultimo = [], None
+            def execute(s, sql, val=None):
+                s.sql.append(sql)
+                if "INSERT INTO plantillas_cargas" in sql:
+                    s.ultimo = None                      # ya estaba cargada (versión 1)
+                elif "UPDATE plantillas_cargas" in sql:
+                    s.ultimo = (val[1],) if not getattr(s, "hecho", False) else None
+                    s.hecho = True
+                elif "COUNT(*)" in sql:
+                    s.ultimo = (20,)
+            def fetchone(s): return s.ultimo
+        cur = Cur()
+        self.assertEqual(pc.crear_tablas(cur), 1)
+        self.assertTrue([x for x in cur.sql if x.strip().startswith("UPDATE plantillas SET")])
+        self.assertEqual(pc.crear_tablas(cur), 0)
 
 if __name__ == "__main__":
     unittest.main()
