@@ -408,52 +408,15 @@
 })();
 
 
-// ── Follow-up desde el informe (30/11/2026) ──────────────────────────────────────────────────────────────────
-// Para las llamadas espontáneas con el cliente o el lead que no están en el Calendario: crea una tarjeta en la
-// columna Follow ups de Seguimientos (con la persona y la marca del informe), con el seguimiento 3 días después.
+// ── Follow-up desde el informe (30/11/2026): el cuadro vive en followup.js ─────────────────────────────────────
 (function () {
-  const dia = (iso) => { const [a, m, d] = iso.split("-").map(Number); return new Date(a, m - 1, d).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "numeric" }); };
-  const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-  async function estado(b) {
-    try {
-      const r = await api(`/api/trabajos-followups/informe/${b.dataset.informe}`);
-      const p = (r.followups || [])[0];
-      if (p) { b.textContent = `📞 Follow-up el ${dia(p.fecha_followup)}`; b.title = "Ya hay un follow-up pendiente creado desde este informe (se ve en Seguimientos → Follow ups). Clic para crear otro."; }
-    } catch (e) { /* sin datos: queda el botón normal */ }
-  }
   new MutationObserver(() => {
     const b = document.getElementById("inf-followup");
-    if (b && !b.dataset.listo) { b.dataset.listo = "1"; estado(b); }
+    if (b && !b.dataset.listo) { b.dataset.listo = "1"; fuBoton(b, { informe_id: b.dataset.informe }); }
   }).observe(document.body, { childList: true, subtree: true });
-
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest("#inf-followup");
     if (!b) return;
-    let dlg = document.getElementById("inf-fu-dlg");
-    if (!dlg) {
-      dlg = document.createElement("dialog");
-      dlg.id = "inf-fu-dlg";
-      dlg.className = "inf-fu-dlg";
-      document.body.appendChild(dlg);
-    }
-    dlg.innerHTML = `<form method="dialog" class="inf-fu-form">
-      <h3>📞 Crear follow-up</h3>
-      <p class="crm-gris">Aparece en <b>Seguimientos → Follow ups</b> con la persona y la marca de este informe. El seguimiento va 3 días después de la llamada (si cae en fin de semana, el lunes).</p>
-      <label>Día de la llamada <input type="date" id="inf-fu-fecha" value="${hoyIso()}" max="${hoyIso()}"></label>
-      <label>Nota (opcional) <textarea id="inf-fu-nota" rows="3" maxlength="2000" placeholder="Qué se habló, qué propuesta se le pasó…"></textarea></label>
-      <div class="inf-fu-acc"><button type="button" class="cl-btn sec" id="inf-fu-cancelar">Cancelar</button><button type="button" class="cl-btn" id="inf-fu-ok">Crear follow-up</button></div>
-    </form>`;
-    dlg.showModal();
-    dlg.querySelector("#inf-fu-cancelar").onclick = () => dlg.close();
-    dlg.querySelector("#inf-fu-ok").onclick = async (e) => {
-      e.target.disabled = true;
-      try {
-        const r = await api("/api/trabajos-followups", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ informe_id: Number(b.dataset.informe), fecha: dlg.querySelector("#inf-fu-fecha").value || null, nota: dlg.querySelector("#inf-fu-nota").value || null }) });
-        dlg.close();
-        b.textContent = `✓ Follow-up el ${dia(r.fecha_followup)}`;
-        mostrarAviso(`Follow-up creado para el ${dia(r.fecha_followup)}: está en Seguimientos → Follow ups.`);
-      } catch (err) { e.target.disabled = false; mostrarAviso(`No se pudo crear el follow-up (${err.message}).`, "aviso"); }
-    };
+    fuDialogo({ informe_id: Number(b.dataset.informe), alListo: () => fuBoton(b, { informe_id: b.dataset.informe }) });
   });
 })();

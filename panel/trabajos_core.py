@@ -168,7 +168,29 @@ def fecha_followup(fecha_reunion):
     return d
 
 
-def tarjetas_followup(eventos, hechos, ahora):
+def _habil(d):
+    """Si cae sábado o domingo, el lunes siguiente."""
+    import datetime as _dt
+    while d.weekday() >= 5:
+        d += _dt.timedelta(days=1)
+    return d
+
+
+POSPONER_DIAS = (1, 2, 4)   # opciones del botón «Posponer» (30/11/2026)
+
+
+def fecha_pospuesta(actual, hoy, dias):
+    """Posponer un follow-up N días: desde el día que tenía o desde hoy, el que sea más tarde (un atrasado se
+    corre desde hoy), y si cae en fin de semana, el lunes."""
+    import datetime as _dt
+    return _habil(max(actual, hoy) + _dt.timedelta(days=int(dias)))
+
+
+def _estado_followup(fu, hoy):
+    return "espera" if fu > hoy else "hoy" if fu == hoy else "atrasado"
+
+
+def tarjetas_followup(eventos, hechos, ahora, pospuestos=None):
     """Eventos del calendario (con vínculos) → tarjetas de la columna Follow ups (30/11/2026). Solo reuniones y
     llamadas con hora (no recordatorios ni días enteros); las que ya tienen el follow-up hecho no aparecen.
     El follow-up es 3 días después de la reunión (fecha_followup). Estados:
@@ -188,7 +210,8 @@ def tarjetas_followup(eventos, hechos, ahora):
         fecha = _dt.date.fromisoformat(e["fecha"])
         fin = _dt.datetime.combine(_dt.date.fromisoformat(e.get("fecha_fin") or e["fecha"]),
                                    _dt.time.fromisoformat(e.get("hora_fin") or e["hora"]), tzinfo=ahora.tzinfo)
-        fu = fecha_followup(fecha)
+        pospuesto = (pospuestos or {}).get(e["id"])
+        fu = pospuesto or fecha_followup(fecha)
         if fin > ahora:
             estado = "reunion"
         elif fu > hoy:
@@ -211,7 +234,7 @@ def tarjetas_followup(eventos, hechos, ahora):
                     "quien": ", ".join(quienes), "cliente_id": clientes[0] if len(clientes) == 1 else None,
                     "clave": next((v.get("clave") for v in (e.get("vinculos") or []) if v.get("clave") and not v.get("cliente_id")), None),
                     "marcas": marcas, "actas": e.get("actas") or [], "meet_url": e.get("meet_url"),
-                    "modalidad": e.get("modalidad"), "lugar": e.get("lugar")})
+                    "modalidad": e.get("modalidad"), "lugar": e.get("lugar"), "pospuesto": bool(pospuesto)})
     for t in out:
         t["informes"] = []
     return ordenar_followups(out)
@@ -234,9 +257,12 @@ def tarjetas_followup_manuales(filas, hoy):
     out = []
     for f in filas:
         fecha = f["fecha"] if isinstance(f["fecha"], _dt.date) else _dt.date.fromisoformat(str(f["fecha"]))
-        fu = fecha_followup(fecha)
-        estado = "espera" if fu > hoy else "hoy" if fu == hoy else "atrasado"
-        out.append({"id": f"m{f['id']}", "manual": True, "titulo": "Llamada", "fecha": fecha.isoformat(), "hora": "",
+        pospuesto = f.get("pospuesto_a")
+        if pospuesto and not isinstance(pospuesto, _dt.date):
+            pospuesto = _dt.date.fromisoformat(str(pospuesto))
+        fu = pospuesto or fecha_followup(fecha)
+        estado = _estado_followup(fu, hoy)
+        out.append({"id": f"m{f['id']}", "manual": True, "pospuesto": bool(pospuesto), "titulo": "Llamada", "fecha": fecha.isoformat(), "hora": "",
                     "hora_fin": None, "dias": (fecha - hoy).days, "estado": estado,
                     "fecha_followup": fu.isoformat(), "dias_followup": (fu - hoy).days,
                     "quien": f.get("quien") or "", "cliente_id": f.get("cliente_id"),

@@ -45,3 +45,30 @@ class Manuales(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Posponer(unittest.TestCase):
+    def test_fecha_pospuesta(self):
+        jue = dt.date(2026, 12, 3)
+        self.assertEqual(tc.fecha_pospuesta(jue, HOY, 1), dt.date(2026, 12, 4))   # vie
+        self.assertEqual(tc.fecha_pospuesta(jue, HOY, 2), dt.date(2026, 12, 7))   # sáb → lun
+        self.assertEqual(tc.fecha_pospuesta(jue, HOY, 4), dt.date(2026, 12, 7))
+        # un atrasado se corre desde hoy
+        self.assertEqual(tc.fecha_pospuesta(dt.date(2026, 11, 20), HOY, 1), dt.date(2026, 12, 1))
+
+    def test_manual_pospuesto(self):
+        f = {"id": 3, "fecha": dt.date(2026, 11, 20), "pospuesto_a": dt.date(2026, 12, 2), "quien": "X",
+             "marca": None, "lead_clave": "c", "cliente_id": None, "informe_id": None, "nota": None}
+        t = tc.tarjetas_followup_manuales([f], HOY)[0]
+        self.assertEqual(t["estado"], "espera")
+        self.assertTrue(t["pospuesto"])
+        self.assertEqual(t["fecha_followup"], "2026-12-02")
+
+    def test_reunion_pospuesta(self):
+        import zoneinfo
+        ahora = dt.datetime(2026, 11, 30, 12, 0, tzinfo=zoneinfo.ZoneInfo("America/Argentina/Buenos_Aires"))
+        ev = {"id": 9, "tipo": "evento", "fecha": "2026-11-24", "hora": "10:00", "hora_fin": "10:30", "vinculos": []}
+        t = tc.tarjetas_followup([ev], set(), ahora)[0]
+        self.assertEqual(t["estado"], "atrasado")
+        t = tc.tarjetas_followup([ev], set(), ahora, {9: dt.date(2026, 12, 1)})[0]
+        self.assertEqual((t["estado"], t["pospuesto"]), ("espera", True))
