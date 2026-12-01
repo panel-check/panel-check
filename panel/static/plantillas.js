@@ -21,7 +21,11 @@
   // ── Datos a completar: [nombre], [marca], [fecha de publicación]… ───────────────────────────────
   const clave = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/[º°.]/g, "").replace(/\s+/g, " ").trim();
-  const RE_DATO = /\[([^\[\]\n]{1,40})\]/g;
+  const RE_DATO = /\[([^\[\]\n]{1,80})\]/g;
+  // Dato con opciones (01/12/2026): «[la oposición recibida / las oposiciones recibidas]» se elige de una lista.
+  // Si las opciones hablan de oposiciones o vistas y el trabajo sabe cuántas son, se elige sola: la primera
+  // opción para una, la segunda para dos o más.
+  const opcionesDe = (etiqueta) => { const o = String(etiqueta).split(/\s+\/\s+/).map((x) => x.trim()).filter(Boolean); return o.length > 1 ? o : null; };
 
   function datosDe(...textos) {
     const vistos = new Map();
@@ -41,7 +45,7 @@
       .replace(/\*\*([^*]+?)\*\*/g, "<b>$1</b>")
       .replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,;:!?]|$)/g, "$1<i>$2</i>")
       .replace(/(https?:\/\/[^\s<]+[^\s<.,;:)])/g, '<a href="$1">$1</a>')
-      .replace(/\[([^\[\]\n]{1,40})\]/g, '<mark class="pl-falta">[$1]</mark>');
+      .replace(/\[([^\[\]\n]{1,80})\]/g, '<mark class="pl-falta">[$1]</mark>');
   }
   function bloques(texto) {
     return String(texto || "").replace(/\r/g, "").split(/\n\s*\n/).map((b) => b.replace(/^\n+|\n+$/g, "")).filter(Boolean);
@@ -163,6 +167,18 @@
         ${sid && x.servicio === sid && (x.para_etapa === et || x.para_etapa === et + 1) ? '<span class="pl-sug">Sugerida</span>' : ""}
         ${!sid || estado.todas ? `<small>${esc(estado.servicios[x.servicio] || x.servicio)}</small>` : ""}</button>`;
     const datos = p ? datosDe(p.asunto, p.cuerpo) : [];
+    for (const x of datos) {
+      const ops = opcionesDe(x.etiqueta);
+      if (!ops || estado.valores[x.k]) continue;
+      const n = /oposici/i.test(x.etiqueta) ? Number(ctx.oposiciones) : /vista/i.test(x.etiqueta) ? Number(ctx.vistas) : 0;
+      if (n > 0) estado.valores[x.k] = n > 1 ? ops[1] : ops[0];
+    }
+    const campoDato = (x) => {
+      const ops = opcionesDe(x.etiqueta), v = estado.valores[x.k] || "";
+      return ops
+        ? `<select data-pl-dato="${esc(x.k)}"><option value="">— elegir —</option>${ops.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+        : `<input data-pl-dato="${esc(x.k)}" value="${esc(v)}">`;
+    };
     m.innerHTML = `
       <div class="pl-cab"><b>Armar ${p && p.canal === "whatsapp" ? "mensaje" : "mail"}</b>${ctx.titulo ? ` <span class="pl-ctx">· ${esc(ctx.titulo)}</span>` : ""}
         <button type="button" class="pl-x" data-pl-cerrar aria-label="Cerrar">×</button></div>
@@ -176,7 +192,7 @@
           ${p.canal === "mail" ? `<div class="pl-campo"><span>Para</span><input data-pl-para value="${esc(ctx.email || "")}" placeholder="mail del cliente"><button type="button" class="pl-btn" data-pl-copiar="para">Copiar</button></div>
           <div class="pl-campo"><span>Asunto</span><input data-pl-asunto value="${esc(completar(p.asunto || "", estado.valores))}" placeholder="(sin asunto)"><button type="button" class="pl-btn" data-pl-copiar="asunto">Copiar</button></div>` : ""}
           ${datos.length ? `<details class="pl-datos" open><summary>Datos a completar (${datos.filter((x) => !estado.valores[x.k]).length} sin completar)</summary>
-            <div class="pl-grilla">${datos.map((x) => `<label class="${estado.valores[x.k] ? "" : "falta"}"><span>${esc(x.etiqueta)}</span><input data-pl-dato="${esc(x.k)}" value="${esc(estado.valores[x.k] || "")}"></label>`).join("")}</div></details>` : ""}
+            <div class="pl-grilla">${datos.map((x) => `<label class="${estado.valores[x.k] ? "" : "falta"}"><span>${esc(opcionesDe(x.etiqueta) ? "Elegí: " + opcionesDe(x.etiqueta).join(" o ") : x.etiqueta)}</span>${campoDato(x)}</label>`).join("")}</div></details>` : ""}
           <div class="pl-vista" id="pl-vista">${html(cuerpoFinal())}</div>
           <div class="pl-acciones">
             <button type="button" class="pl-btn pl-ppal" data-pl-copiar="cuerpo">📋 Copiar ${p.canal === "whatsapp" ? "mensaje" : "texto del mail"}</button>
