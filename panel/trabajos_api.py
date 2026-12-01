@@ -753,7 +753,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
         import calendario_core as cal
         return _dt.datetime.now(cal.TZ).date()
 
-    def _fecha(texto, defecto=None):
+    def _fecha_fu(texto, defecto=None):   # (no pisar el _fecha del módulo: rompía las notas, 01/12/2026)
         import datetime as _dt
         if not texto:
             return defecto
@@ -783,7 +783,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
     def followup_crear(body: FollowupManual, usuario: str = Depends(verificar_login)):
         """Crea un follow-up en la columna Follow ups: desde un informe (la persona y la marca del informe), desde la
         ficha de un cliente o desde la de un lead."""
-        fecha = _fecha(body.fecha, _hoy())
+        fecha = _fecha_fu(body.fecha, _hoy())
         with conexion() as conn, rcur(conn) as cur:
             informe_id, cliente_id, clave = body.informe_id, body.cliente_id, (body.lead_clave or "").strip() or None
             marca, quien = (body.marca or "").strip() or None, (body.quien or "").strip()
@@ -850,7 +850,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             f = cur.fetchone()
             if not f:
                 raise HTTPException(status_code=404, detail="No existe ese follow-up")
-            fecha = _fecha(body.fecha, f["fecha"])
+            fecha = _fecha_fu(body.fecha, f["fecha"])
             cur.execute("""UPDATE seguimiento_followups_manuales SET fecha = %s, nota = %s, marca = %s,
                                pospuesto_a = CASE WHEN %s <> fecha THEN NULL ELSE pospuesto_a END
                            WHERE id = %s""",
@@ -891,7 +891,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             else:
                 cur.execute("SELECT pospuesto_a FROM seguimiento_followups_pospuestos WHERE evento_id = %s", (n,))
                 p = cur.fetchone()
-                actual = (p and p["pospuesto_a"]) or _fecha(body.fecha_followup, hoy)
+                actual = (p and p["pospuesto_a"]) or _fecha_fu(body.fecha_followup, hoy)
                 nueva = tc.fecha_pospuesta(actual, hoy, body.dias)
                 cur.execute("""INSERT INTO seguimiento_followups_pospuestos (evento_id, pospuesto_a, pospuesto_por)
                                VALUES (%s, %s, %s)
