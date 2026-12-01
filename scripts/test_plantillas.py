@@ -30,16 +30,33 @@ class Carga(unittest.TestCase):
 
     def test_carga_solo_con_la_tabla_vacia(self):
         class Cur:
-            def __init__(s, n): s.n, s.sql = n, []
-            def execute(s, sql, val=None): s.sql.append(sql)
-            def fetchone(s): return (s.n,)
+            def __init__(s, n): s.n, s.sql, s.cargas, s.ultimo = n, [], set(), None
+            def execute(s, sql, val=None):
+                s.sql.append(sql)
+                if "INSERT INTO plantillas_cargas" in sql:
+                    s.ultimo = None if val[0] in s.cargas else (val[0],)
+                    s.cargas.add(val[0])
+                elif "COUNT(*)" in sql:
+                    s.ultimo = (s.n,)
+            def fetchone(s): return s.ultimo
+        agregadas = len(pc.PLANTILLAS_AGREGADAS)
         cur = Cur(0)
-        self.assertEqual(pc.crear_tablas(cur), 14)
-        self.assertEqual(sum(1 for x in cur.sql if x.strip().startswith("INSERT INTO plantillas")), 14)
+        self.assertEqual(pc.crear_tablas(cur), 14 + agregadas)
+        self.assertEqual(sum(1 for x in cur.sql if x.strip().startswith("INSERT INTO plantillas ")), 14 + agregadas)
+        # con plantillas cargadas: solo las agregadas que nunca se cargaron, y una sola vez
         cur = Cur(3)
+        self.assertEqual(pc.crear_tablas(cur), agregadas)
+        cur.sql.clear()
         self.assertEqual(pc.crear_tablas(cur), 0)
-        self.assertFalse([x for x in cur.sql if x.strip().startswith("INSERT")])
+        self.assertFalse([x for x in cur.sql if x.strip().startswith("INSERT INTO plantillas ")])
 
+    def test_agregadas(self):
+        claves = [p["clave"] for p in pc.PLANTILLAS_INICIALES + pc.PLANTILLAS_AGREGADAS]
+        self.assertEqual(len(claves), len(set(claves)))
+        opo = next(p for p in pc.PLANTILLAS_AGREGADAS if p["clave"] == "panel:opo-informe-avanzado")
+        self.assertEqual((opo["servicio"], opo["para_etapa"]), ("oposicion", 0))
+        self.assertIn("[nombre]", opo["cuerpo"])
+        self.assertIn("[marca]", opo["cuerpo"])
 
 if __name__ == "__main__":
     unittest.main()

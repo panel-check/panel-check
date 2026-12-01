@@ -343,6 +343,61 @@ Saludos,"""},
 ]
 
 
+# Plantillas agregadas después de la carga inicial. Se cargan una sola vez cada una (queda anotado en
+# `plantillas_cargas`): si después se borran o se editan en el panel, no vuelven.
+PLANTILLAS_AGREGADAS = [
+    # 01/12/2026: propuesta del informe avanzado cuando la marca recibió una oposición.
+    {"clave": "panel:opo-informe-avanzado", "servicio": "oposicion", "para_etapa": 0, "canal": "mail", "orden": 1.5,
+     "titulo": "Oposición: propuesta de informe avanzado",
+     "asunto": "Informe avanzado por la oposición a tu marca [marca]",
+     "cuando": "Después de la charla con el cliente cuya marca recibió una oposición, para arrancar con el informe avanzado ($80.000 por oposición, que se descuenta del servicio).",
+     "cuerpo": """[nombre], buenos días.
+
+En base a lo conversado, te comparto los detalles para comenzar con el informe avanzado correspondiente a la oposición recibida para la marca [marca].
+
+- **Inversión:** $80.000 por cada oposición recibida (este importe se bonificará al 100 % y se descontará del servicio que decidas contratar posteriormente).
+- **Plazo de entrega:** entre 7 y 10 días hábiles a partir del cierre del plazo de oposiciones y de la acreditación del pago.
+
+**¿Cómo seguimos una vez entregado el informe?**
+Para que cuentes con el panorama completo desde el inicio, te adelanto los honorarios de las tres alternativas posibles según los resultados del análisis:
+
+**1. Negociación de un acuerdo de coexistencia:** consiste en contactar a la contraparte dentro del plazo legal de 3 meses para gestionar el retiro voluntario de la oposición. Suele ser la vía más ágil y conveniente.
+
+- Honorarios: $350.000 por oposición (incluye hasta 3 horas de gestión profesional por cada una; en caso de requerir instancias adicionales, se presupuestará su continuidad).
+
+**2. Presentación de una nueva marca (Plan B):** si el informe sugiere que la negociación tiene bajas probabilidades de éxito o preferís no avanzar por esa vía y directamente proceder con una nueva marca, realizamos la búsqueda de viabilidad de la denominación y presentamos una nueva solicitud.
+
+- Honorarios: $180.000 + tasas oficiales del INPI (por cada clase a registrar).
+- El título se gestiona una vez concedida la marca y tiene costo adicional (valor diciembre 2026: $105.000).
+- Desistimiento (opcional): si fuera necesario desistir de la solicitud anterior, los honorarios por dicho trámite son de $90.000 en cada acta.
+
+**3. Defensa administrativa ante el INPI:** si no se logra un acuerdo privado y el oponente sostiene su reclamo, se puede contestar el traslado formalmente ante el organismo. Esta instancia conlleva honorarios y tasas oficiales adicionales y, dados los antecedentes que analizamos, no es nuestra primera recomendación.
+
+**¿Cómo avanzamos?**
+Una vez que tengas definido con cuáles de las opciones deseás avanzar, te enviaremos un formulario que necesitamos que completes con el mayor detalle posible en la descripción de los productos y/o servicios. Usaremos esa información para redactar los fundamentos del acuerdo o la presentación de una nueva solicitud de marca.
+Además, te enviaremos el monto y los datos para la transferencia inicial del 50 %."""},
+]
+
+
+def cargar_agregadas(cur):
+    """Carga las PLANTILLAS_AGREGADAS que nunca se cargaron. Devuelve cuántas cargó."""
+    cur.execute("""CREATE TABLE IF NOT EXISTS plantillas_cargas (
+                       clave     TEXT PRIMARY KEY,
+                       cargada_en TIMESTAMPTZ NOT NULL DEFAULT now())""")
+    n = 0
+    for p in PLANTILLAS_AGREGADAS:
+        cur.execute("INSERT INTO plantillas_cargas (clave) VALUES (%s) ON CONFLICT DO NOTHING RETURNING clave", (p["clave"],))
+        if not cur.fetchone():
+            continue   # ya se cargó alguna vez
+        cur.execute(
+            """INSERT INTO plantillas (titulo, servicio, para_etapa, canal, asunto, cuando, cuerpo, orden, clave_carga, modificado_por)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'carga del panel') ON CONFLICT (clave_carga) DO NOTHING""",
+            (p["titulo"], p["servicio"], p["para_etapa"], p["canal"], p["asunto"] or None, p["cuando"], p["cuerpo"],
+             p["orden"], p["clave"]))
+        n += 1
+    return n
+
+
 def crear_tablas(cur):
     """Crea la tabla y, si está vacía, carga las 14 plantillas que había en Notion. Las que se borren o
     editen en el panel no se vuelven a cargar (la carga inicial solo corre con la tabla vacía)."""
@@ -352,11 +407,11 @@ def crear_tablas(cur):
     fila = cur.fetchone()
     n = fila["n"] if isinstance(fila, dict) else fila[0]
     if n:
-        return 0
+        return cargar_agregadas(cur)
     for p in PLANTILLAS_INICIALES:
         cur.execute(
             """INSERT INTO plantillas (titulo, servicio, para_etapa, canal, asunto, cuando, cuerpo, orden, clave_carga, modificado_por)
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'carga inicial (Notion)') ON CONFLICT (clave_carga) DO NOTHING""",
             (p["titulo"], p["servicio"], p["para_etapa"], p["canal"], p["asunto"] or None, p["cuando"], p["cuerpo"],
              p["orden"], p["clave"]))
-    return len(PLANTILLAS_INICIALES)
+    return len(PLANTILLAS_INICIALES) + cargar_agregadas(cur)
