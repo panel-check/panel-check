@@ -110,6 +110,18 @@ if not DATABASE_URL:
 app = FastAPI(title="Panel de leads", docs_url=None, redoc_url=None, openapi_url=None)
 
 
+# 01/12/2026: un error inesperado en la API devolvía «Internal Server Error» sin detalle y en el panel solo se
+# veía «Error 500». Ahora queda el detalle en el log de Railway y el aviso del panel dice qué falló.
+@app.exception_handler(Exception)
+async def _error_inesperado(request: Request, exc: Exception):
+    import traceback
+    from fastapi.responses import JSONResponse
+    print(f"[error] {request.method} {request.url.path}: {type(exc).__name__}: {exc}")
+    traceback.print_exc()
+    return JSONResponse(status_code=500,
+                        content={"detail": f"Error del servidor ({type(exc).__name__}: {str(exc)[:200]})"})
+
+
 # ── Versión de los archivos de /static en el HTML ─────────────────────────
 # Cloudflare (delante de Railway) les pone a los .js y .css «Cache-Control: max-age=14400»
 # aunque el panel mande «no-cache»: el navegador se queda hasta 4 horas con la versión vieja

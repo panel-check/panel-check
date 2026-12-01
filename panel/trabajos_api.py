@@ -97,8 +97,13 @@ class NotaBitacora(BaseModel):
     fecha: Optional[str] = None
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def _texto(v, largo):
-    v = (v or "").strip()
+    # 01/12/2026: el texto pegado de un PDF o un Word puede traer caracteres de control (como el NUL, \x00) que
+    # la base no acepta: la nota daba «Error 500». Se sacan (quedan los saltos de línea y las tabulaciones).
+    v = _CONTROL.sub("", v or "").strip()
     return v[:largo] or None
 
 
@@ -804,7 +809,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                                (informe_id, lead_clave, cliente_id, quien, marca, fecha, nota, creado_por)
                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                         (informe_id, None if cliente_id else clave, cliente_id, quien or clave, marca, fecha,
-                         (body.nota or "").strip() or None, usuario))
+                         _texto(body.nota, 2000), usuario))
             nuevo = cur.fetchone()["id"]
             conn.commit()
         return {"ok": True, "id": nuevo, "fecha_followup": tc.fecha_followup(fecha).isoformat()}
@@ -849,7 +854,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             cur.execute("""UPDATE seguimiento_followups_manuales SET fecha = %s, nota = %s, marca = %s,
                                pospuesto_a = CASE WHEN %s <> fecha THEN NULL ELSE pospuesto_a END
                            WHERE id = %s""",
-                        (fecha, (body.nota or "").strip() or None,
+                        (fecha, _texto(body.nota, 2000),
                          ((body.marca if body.marca is not None else f["marca"]) or "").strip() or None, fecha, fid))
             conn.commit()
         return {"ok": True}
@@ -928,7 +933,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
         """Marca un follow-up como hecho, con una línea de resultado que queda en el Historial del cliente (o en la
         actividad del lead), o lo deshace (vuelve a la columna y se borra esa nota)."""
         tipo, n = _id_followup(body.id)
-        resultado = (body.resultado or "").strip()[:2000] or None
+        resultado = _texto(body.resultado, 2000)
         with conexion() as conn, rcur(conn) as cur:
             _tabla_followups_manuales(cur)
             if tipo == "manual":
