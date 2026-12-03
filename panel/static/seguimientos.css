@@ -504,3 +504,6 @@
 .sg-chip-nuevo { display: inline-block; font-size: 11px; font-weight: 700; color: #1d4ed8; background: #e7f1fb; border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
 .sg-forms-otro { color: #b45309; }
 .sg-forms small a { color: inherit; }
+
+/* Plazo de la vista (03/12/2026) */
+.sg-cambiar-plazo { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; opacity: .8; }
