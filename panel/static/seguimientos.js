@@ -405,13 +405,13 @@ document.addEventListener("drop", async (ev) => {
   if (f.cliente_id) {
     $("n-cliente").value = `${quien} · #${f.cliente_id}`;
     $("n-cliente-ayuda").textContent = "✓ Cliente de la reunión.";
-    $("n-cliente-ayuda").classList.add("ok");
+    $("n-cliente-ayuda").classList.add("ok"); mostrarMarcasCliente();
     sg.fuPendiente = { id: f.id };
   } else if (f.clave) {
     const texto = `${quien} (lead)`;
     $("n-cliente").value = texto;
     $("n-cliente-ayuda").textContent = "Es un lead: al guardar se pasa a cliente (con sus marcas a la cartera).";
-    $("n-cliente-ayuda").classList.add("ok");
+    $("n-cliente-ayuda").classList.add("ok"); mostrarMarcasCliente();
     sg.fuPendiente = { id: f.id, clave: f.clave, texto };
   } else {
     sg.fuPendiente = { id: f.id };
@@ -1216,7 +1216,7 @@ document.addEventListener("click", (ev) => {
   if (!c) return;
   $("n-cliente").value = `${c.dataset.nombre} · #${c.dataset.elegirCliente}`;
   $("n-cliente-ayuda").textContent = "✓ Cliente elegido.";
-  $("n-cliente-ayuda").classList.add("ok");
+  $("n-cliente-ayuda").classList.add("ok"); mostrarMarcasCliente();
   $("n-crear-cliente").hidden = true;
   $("n-marca").focus();
 });
@@ -1249,7 +1249,7 @@ document.addEventListener("click", async (ev) => {
       sg.fuPendiente = { id: sg.fuPendiente?.id || null, clave: l.clave, texto };
       $("n-cliente-ayuda").textContent = "Es un lead: al guardar se pasa a cliente (con sus marcas a la cartera).";
     }
-    $("n-cliente-ayuda").classList.add("ok");
+    $("n-cliente-ayuda").classList.add("ok"); mostrarMarcasCliente();
     if (m && !$("n-marca").value.trim()) $("n-marca").value = m.denominacion || "";
     if (m && !$("n-acta").value.trim()) $("n-acta").value = m.acta || "";
     $("n-crear-cliente").hidden = true;
@@ -1266,7 +1266,7 @@ document.addEventListener("click", async (ev) => {
     $("n-cliente").value = `${r.cliente.nombre} · #${r.cliente.id}`;
     $("n-crear-cliente").hidden = true;
     $("n-cliente-ayuda").textContent = "✓ Cliente creado en Clientes. Completá el resto de sus datos en su ficha cuando puedas.";
-    $("n-cliente-ayuda").classList.add("ok");
+    $("n-cliente-ayuda").classList.add("ok"); mostrarMarcasCliente();
     ["nc-nombre", "nc-cuit", "nc-email", "nc-telefono"].forEach((id) => { $(id).value = ""; });
     $("n-marca").focus();
   } catch (e) { est.textContent = e.message; }
@@ -1287,9 +1287,56 @@ function nuevoConCliente(id, nombre) {
   if (!id) return;
   $("n-cliente").value = `${nombre || "Cliente"} · #${id}`;
   $("n-cliente-ayuda").textContent = "✓ Cliente elegido desde su ficha.";
-  $("n-cliente-ayuda").classList.add("ok");
+  $("n-cliente-ayuda").classList.add("ok"); mostrarMarcasCliente();
   $("n-marca").focus();
 }
+
+// Marcas del cliente elegido (03/12/2026): al elegir el cliente aparecen sus marcas para tocar una (completa la
+// marca y sus actas) o «＋ Marca nueva», que deja la marca en blanco y elige Registro de marca.
+const marcasCli = { id: null, grupos: [] };
+async function mostrarMarcasCliente() {
+  const caja = $("n-marcas-cli");
+  if (!caja) return;
+  const id = clienteElegido();
+  if (!id) { marcasCli.id = null; caja.hidden = true; caja.innerHTML = ""; return; }
+  if (marcasCli.id === id && caja.innerHTML) { caja.hidden = false; return; }
+  marcasCli.id = id;
+  caja.hidden = false;
+  caja.innerHTML = '<small class="sg-ayuda-campo">Buscando sus marcas…</small>';
+  try {
+    const d = await pedir(`/api/clientes/${id}`);
+    if (marcasCli.id !== id) return;
+    const grupos = new Map();
+    for (const m of d.marcas || []) {
+      const k = String(m.denominacion || m.acta).trim().toUpperCase();
+      if (!grupos.has(k)) grupos.set(k, { nombre: m.denominacion || m.acta, actas: [], clases: [] });
+      const g = grupos.get(k);
+      g.actas.push(m.acta);
+      if (m.clase != null && !g.clases.includes(m.clase)) g.clases.push(m.clase);
+    }
+    marcasCli.grupos = [...grupos.values()];
+    caja.innerHTML = `<small class="sg-ayuda-campo">${marcasCli.grupos.length ? "Sus marcas: tocá una para completar la marca y el acta" : "Este cliente todavía no tiene marcas en la cartera."}</small>
+      <div class="sg-marcas-chips">${marcasCli.grupos.map((g, i) => `<button type="button" class="sg-marca-chip" data-marca-cli="${i}" title="Acta${g.actas.length > 1 ? "s" : ""} ${esc(g.actas.join(", "))}"><b>${esc(g.nombre)}</b> <small>${g.clases.length ? `cl. ${esc(g.clases.join(", "))} · ` : ""}${g.actas.length > 1 ? `${g.actas.length} actas` : `acta ${esc(g.actas[0])}`}</small></button>`).join("")}
+        <button type="button" class="sg-marca-chip nueva" data-marca-nueva title="Una marca que todavía no se presentó: queda en blanco para escribirla y se elige Registro de marca">＋ Marca nueva (a registrar)</button></div>`;
+  } catch (e) { caja.innerHTML = `<small class="sg-ayuda-campo">No se pudieron traer sus marcas: ${esc(e.message)}</small>`; }
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-marca-cli], [data-marca-nueva]");
+  if (!b || !b.closest("#n-marcas-cli")) return;
+  document.querySelectorAll("#n-marcas-cli .sg-marca-chip").forEach((x) => x.classList.toggle("activo", x === b));
+  if (b.dataset.marcaNueva !== undefined) {
+    $("n-marca").value = ""; $("n-acta").value = "";
+    if ([...$("n-servicio").options].some((o) => o.value === "registro")) { $("n-servicio").value = "registro"; actualizarNotif(); }
+    $("n-marca").placeholder = "Nombre de la marca nueva";
+    $("n-marca").focus();
+    return;
+  }
+  const g = marcasCli.grupos[Number(b.dataset.marcaCli)];
+  if (!g) return;
+  $("n-marca").value = g.nombre;
+  $("n-acta").value = g.actas.join(", ");
+  $("n-servicio").focus();
+});
 
 function clienteElegido() {
   const m = $("n-cliente").value.match(/#(\d+)\s*$/);
@@ -1307,6 +1354,7 @@ function abrirNuevo() {
   $("n-cliente-ayuda").innerHTML = 'Elegilo de la lista. Si es nuevo, <button type="button" class="sg-link-btn" data-crear-cliente>＋ crealo acá</button>.';
   $("n-cliente-ayuda").classList.remove("ok");
   $("n-crear-cliente").hidden = true;
+  $("n-marcas-cli").hidden = true; $("n-marcas-cli").innerHTML = "";
   buscarClientes("");
   $("modal-nuevo").showModal();
   $("n-cliente").focus();
@@ -1741,8 +1789,9 @@ let timerClientes = null;
 $("n-cliente").addEventListener("input", (ev) => {
   const id = clienteElegido();
   const ayuda = $("n-cliente-ayuda");
-  if (id) { ayuda.textContent = "✓ Cliente elegido"; ayuda.classList.add("ok"); return; }
+  if (id) { ayuda.textContent = "✓ Cliente elegido"; ayuda.classList.add("ok"); mostrarMarcasCliente(); return; }
   ayuda.classList.remove("ok");
+  mostrarMarcasCliente();
   ayuda.innerHTML = 'Elegilo de la lista. Si es nuevo, <button type="button" class="sg-link-btn" data-crear-cliente>＋ crealo acá</button>.';
   clearTimeout(timerClientes);
   timerClientes = setTimeout(() => buscarClientes(ev.target.value), 250);
