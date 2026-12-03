@@ -2304,3 +2304,8 @@ button.crm-chip.crm-chip-ir:hover { border-color: var(--azul); }
 .cl-res-forms .cl-link { margin-left: 6px; }
 .cl-res-forms-otro { color: #b45309; }
 p.cl-res-forms-otro { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; font-size: 13px; }
+
+/* Posible cliente duplicado (03/12/2026) */
+.cl-dup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; border-radius: 10px; padding: 8px 12px; margin: 8px 0 4px; font-size: 13.5px; }
+.cl-dup-acc { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.cl-tag.cl-tag-dup { background: #fff7ed; color: #b45309; border: 1px solid #fed7aa; }

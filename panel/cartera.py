@@ -497,6 +497,13 @@ DEPENDIENTES_CLIENTE = (
     ("formularios_respuestas", "cliente_id"),
     ("poderes_generados", "cliente_id"),
     ("informes_viabilidad", "cliente_id"),
+    # 03/12/2026: también lo de Seguimientos. Antes, al unir, los trabajos del cliente borrado se borraban con él
+    # (ON DELETE CASCADE), igual que sus notas.
+    ("trabajos", "cliente_id"),
+    ("clientes_notas", "cliente_id"),
+    ("trabajos_menciones", "cliente_id"),
+    ("seguimiento_followups_manuales", "cliente_id"),
+    ("ia_consumo_marca", "cliente_id"),
 )
 COMPLETAR_CLIENTE = ("cuit", "email", "telefono", "contacto")
 
@@ -550,7 +557,8 @@ def unir_clientes(cur, origen_id: int, destino_id: int, forzar: bool = False, us
         if cid not in filas:
             raise UnionError(f"No existe el cliente #{cid}")
     org, dst = filas[origen_id], filas[destino_id]
-    if org.get("cuit") and dst.get("cuit") and org["cuit"] != dst["cuit"] and not forzar:
+    solo_digitos = lambda v: "".join(ch for ch in str(v or "") if ch.isdigit())
+    if org.get("cuit") and dst.get("cuit") and solo_digitos(org["cuit"]) != solo_digitos(dst["cuit"]) and not forzar:
         raise UnionError("Los dos clientes tienen CUIT distinto: hay que confirmar que son la misma persona")
     movidas = contar_dependientes(cur, origen_id)
     completados = [c for c in COMPLETAR_CLIENTE if not dst.get(c) and org.get(c)]
@@ -569,6 +577,39 @@ def unir_clientes(cur, origen_id: int, destino_id: int, forzar: bool = False, us
     cur.execute("DELETE FROM clientes WHERE id = %s", (origen_id,))
     sincronizar_contratada(cur, [destino_id])
     return {"movidas": movidas, "completados": completados}
+
+
+def posibles_duplicados(cur, cliente_id: int) -> list:
+    """Otros clientes activos que parecen el mismo (03/12/2026, Leonardo Mazziotti dos veces): mismo CUIT, mismo
+    mail o mismo nombre. Cada uno: {id, nombre, cuit, email, marcas, trabajos, motivos}."""
+    cur.execute("SELECT id, nombre, cuit, email FROM clientes WHERE id = %s", (cliente_id,))
+    c = _fila(cur)
+    if not c:
+        return []
+    cuit = "".join(ch for ch in str(c.get("cuit") or "") if ch.isdigit())
+    mail = (c.get("email") or "").strip().lower()
+    nombre = normalizar_nombre(c.get("nombre"))
+    cur.execute("""SELECT c.id, c.nombre, c.cuit, c.email,
+                          (SELECT COUNT(*) FROM cartera_marcas m WHERE m.cliente_id = c.id) AS marcas
+                   FROM clientes c
+                   WHERE c.id <> %s AND c.activo
+                     AND ((%s <> '' AND regexp_replace(coalesce(c.cuit, ''), '\\D', '', 'g') = %s)
+                          OR (%s <> '' AND lower(trim(coalesce(c.email, ''))) = %s)
+                          OR upper(trim(c.nombre)) = upper(trim(%s)))""",
+                (cliente_id, cuit, cuit, mail, mail, c.get("nombre") or ""))
+    out = []
+    for f in cur.fetchall():
+        f = f if isinstance(f, dict) else dict(zip([d[0] for d in cur.description], f))
+        motivos = []
+        if cuit and "".join(ch for ch in str(f.get("cuit") or "") if ch.isdigit()) == cuit:
+            motivos.append("mismo CUIT")
+        if mail and (f.get("email") or "").strip().lower() == mail:
+            motivos.append("mismo mail")
+        if normalizar_nombre(f.get("nombre")) == nombre:
+            motivos.append("mismo nombre")
+        if motivos:
+            out.append({**f, "motivos": motivos})
+    return out
 
 
 def leer_config(cur) -> dict:
