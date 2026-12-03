@@ -648,6 +648,14 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                 alertas = _alertas(cur, {"cliente_id": cliente_id}, limite=200)
                 referidos = _referidos(cur)
                 formularios = formularios_api.formularios_de_cliente(cur, cliente_id)
+                try:   # 03/12/2026: otros clientes que parecen el mismo (para unirlos)
+                    cur.execute("SAVEPOINT dups")
+                    duplicados = cartera.posibles_duplicados(cur, cliente_id)
+                    cur.execute("RELEASE SAVEPOINT dups")
+                except Exception as e:
+                    cur.execute("ROLLBACK TO SAVEPOINT dups")
+                    print(f"[clientes] duplicados: {e}")
+                    duplicados = []
                 cur.execute("SELECT id, datos, generado_por, generado_en FROM poderes_generados WHERE cliente_id = %s "
                             "ORDER BY generado_en DESC LIMIT 20", (cliente_id,))
                 poderes_cli = cur.fetchall()
@@ -668,7 +676,7 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
         plazos = sorted(plazos + _plazos_trabajos(trabajos, hoy, {cliente_id: cliente["nombre"]}), key=lambda p: p["fecha"])
         return {"cliente": cliente, "marcas": marcas, "novedades": novedades, "alertas": alertas,
                 "trabajos": trabajos, "servicios_trabajo": _servicios_trabajo(), "historial": historial, "usuarios": usuarios,
-                "plazos": plazos, "formularios": formularios, "poderes": poderes_cli, "informes": informes, "tipos_persona": formularios_core.TIPO_LEGIBLE,
+                "plazos": plazos, "formularios": formularios, "duplicados": duplicados, "poderes": poderes_cli, "informes": informes, "tipos_persona": formularios_core.TIPO_LEGIBLE,
                 "origenes": cartera.ORIGENES_CLIENTE, "estados_alerta": cartera.ESTADOS_ALERTA, "referidos": referidos}
 
     @router.post("/api/clientes/{cliente_id}/unir")

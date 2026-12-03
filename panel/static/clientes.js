@@ -161,10 +161,15 @@ async function pintarClientes() {
       tabla.innerHTML = `<p class="vacio">${q ? "Ningún cliente coincide con la búsqueda." : "Todavía no cargaste clientes. Usá «+ Nuevo cliente», o convertí un lead desde su ficha del CRM."}</p>`;
       return;
     }
+    // Posibles duplicados (03/12/2026): mismo mail, mismo CUIT o mismo nombre que otro de la lista.
+    const claveDup = { mail: c => (c.email || "").trim().toLowerCase(), cuit: c => String(c.cuit || "").replace(/\D/g, ""), nom: c => String(c.nombre || "").trim().toUpperCase() };
+    const cuentaDup = {};
+    r.clientes.forEach(c => Object.entries(claveDup).forEach(([k, f]) => { const v = f(c); if (v) cuentaDup[k + v] = (cuentaDup[k + v] || 0) + 1; }));
+    const esDup = c => Object.entries(claveDup).some(([k, f]) => { const v = f(c); return v && cuentaDup[k + v] > 1; });
     tabla.innerHTML = `<table class="cl-tabla"><thead><tr>
         <th>Cliente</th><th>CUIT</th><th>Trabajos en curso</th><th>Marcas</th><th>Vigilancia</th><th>Alertas</th><th>Próx. vencimiento</th><th>Origen</th><th></th></tr></thead><tbody>
       ${r.clientes.map(c => `<tr class="cl-click ${c.activo ? "" : "cl-inactivo"}" data-id="${c.id}">
-        <td><strong>${esc(c.nombre)}</strong>${c.activo ? "" : ' <span class="cl-tag">inactivo</span>'}${c.referido ? " " + tagReferido(c.referido) : ""}<br><small class="crm-gris">${esc(c.email || "")}</small></td>
+        <td><strong>${esc(c.nombre)}</strong>${esDup(c) ? ' <span class="cl-tag cl-tag-dup" title="Hay otro cliente con el mismo mail, CUIT o nombre: abrilo y usá «Unir a este»">¿duplicado?</span>' : ""}${c.activo ? "" : ' <span class="cl-tag">inactivo</span>'}${c.referido ? " " + tagReferido(c.referido) : ""}<br><small class="crm-gris">${esc(c.email || "")}</small></td>
         <td>${esc(c.cuit || "—")}</td>
         <td>${chipsTrabajos(c.trabajos_activos)}</td>
         <td>${c.marcas}${c.con_oposicion ? ` <span class="cl-tag aviso" title="Marcas con oposición o vista">⚖ ${c.con_oposicion}</span>` : ""}${c.sin_consultar ? ` <span class="cl-tag" title="Pendientes de consultar en INPI">⏳ ${c.sin_consultar}</span>` : ""}</td>
@@ -619,6 +624,9 @@ async function abrirCliente(id) {
     <div class="cl-ficha">
       <h3>${esc(c.nombre)} ${c.vigilancia_contratada ? '<span class="cl-tag ok">Vigilancia contratada</span>' : '<span class="cl-tag">Vigilancia interna</span>'}${c.activo ? "" : ' <span class="cl-tag">inactivo</span>'}${c.referido ? " " + tagReferido(c.referido) : ""}</h3>
       <div class="crm-gris">Cargado el ${crmFecha(c.alta_en)}${c.alta_por ? " por " + esc(c.alta_por) : ""}${c.clave_crm ? ` · <a href="/titular/${encodeURIComponent(c.clave_crm)}" target="_blank">ver como lead ↗</a>` : ""}</div>
+      ${(d.duplicados || []).map(o => `<div class="cl-dup">⚠ Parece el mismo cliente que <b>${esc(o.nombre)}</b> (${esc(o.motivos.join(" y "))}${o.cuit ? ` · CUIT ${esc(o.cuit)}` : ""} · ${o.marcas} marca${o.marcas === 1 ? "" : "s"}).
+        <span class="cl-dup-acc"><a href="/clientes?vista=clientes&cliente=${o.id}" class="cl-link">ver</a>
+        <button type="button" class="cl-btn" data-unir-dup="${o.id}" data-unir-nombre="${esc(o.nombre)}" data-unir-marcas="${o.marcas}" title="Pasa las marcas, los trabajos, las notas, los formularios y todo lo demás de «${esc(o.nombre)}» a este cliente, y lo borra">🔗 Unir a este</button></span></div>`).join("")}
 
       <div class="fm-tabs" role="tablist">${tabsCli.map(([k, t, n]) => `<button type="button" role="tab" data-ctab="${k}" class="${est.clienteTab === k ? "activa" : ""}">${t}${n ? ` <span class="fm-n">${n}</span>` : ""}</button>`).join("")}</div>
 
@@ -673,10 +681,10 @@ async function abrirCliente(id) {
         <label class="crm-gris" style="display:block;margin-bottom:4px">Números de acta (uno por línea o separados por coma). Se consulta cada uno en INPI y se cargan todos los datos.</label>
         <textarea id="cli-actas" rows="2" placeholder="ej. 3456789, 3456790"></textarea>
         <div class="cl-acciones"><button type="button" class="cl-btn" id="cli-sumar">Sumar actas</button>
-          <button type="button" class="cl-btn sec" id="cli-buscar-toggle">Buscar por CUIT o titular en INPI</button>
+          <button type="button" class="cl-btn sec" id="cli-buscar-toggle" data-cuit="${esc(cuitParaBuscar(c, d))}">${cuitParaBuscar(c, d) ? `Sumar marcas con el mismo CUIT (${esc(cuitParaBuscar(c, d))})` : "Buscar por CUIT o titular en INPI"}</button>
           <span class="cl-estado" id="cli-sumar-estado"></span></div>
         <div id="cli-buscar" hidden style="margin-top:10px">
-          <div class="cl-barra" style="padding:0"><label>CUIT<input id="bt-cuit" value="${esc(c.cuit || "")}"></label>
+          <div class="cl-barra" style="padding:0"><label>CUIT<input id="bt-cuit" value="${esc(cuitParaBuscar(c, d))}"></label>
             <label>o nombre del titular<input id="bt-titular" placeholder="ej. komunikacion"></label>
             <button type="button" class="cl-btn" id="bt-ir">Buscar</button></div>
           <div id="bt-res" class="cl-res-ws"></div></div>
@@ -923,8 +931,17 @@ function conectarVigilanciaCliente(cont, d, irTab) {
 }
 
 // Une un cliente duplicado a este: sus marcas, poderes, formularios y alertas pasan acá y el duplicado se borra.
-async function unirOtroCliente(c, d) {
+// CUIT para buscar marcas en INPI: el del cliente o, si no lo tiene cargado, el de su formulario.
+function cuitParaBuscar(c, d) {
+  const dig = v => String(v || "").replace(/\D/g, "");
+  if (dig(c.cuit).length >= 10) return dig(c.cuit);
+  const f = (d.formularios || []).find(x => !x.otro_cliente_id && dig(x.datos?.cuit).length >= 10);
+  return f ? dig(f.datos.cuit) : "";
+}
+
+async function unirOtroCliente(c, d, elegido = null) {
   const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+  if (elegido) return unirConfirmado(c, elegido);
   const todos = (await api("/api/clientes?activos=false")).clientes;
   const q = prompt(`¿Qué cliente querés unir a «${c.nombre}»? Escribí una parte de su nombre (ese cliente se borra y sus marcas pasan a este).`);
   if (!q || !norm(q)) return;
@@ -936,7 +953,10 @@ async function unirOtroCliente(c, d) {
     otro = hallados[(parseInt(n, 10) || 0) - 1];
     if (!otro) return;
   }
-  if (!confirm(`Vas a pasar las ${otro.marcas} marca(s) y los demás datos de «${otro.nombre}» a «${c.nombre}», y «${otro.nombre}» se borra. No se puede deshacer. ¿Seguimos?`)) return;
+  return unirConfirmado(c, otro);
+}
+async function unirConfirmado(c, otro) {
+  if (!confirm(`Vas a pasar las ${otro.marcas} marca(s), los trabajos, las notas y los demás datos de «${otro.nombre}» a «${c.nombre}», y «${otro.nombre}» se borra. No se puede deshacer. ¿Seguimos?`)) return;
   const estado = $("cli-estado");
   estado.textContent = "Uniendo…"; estado.className = "cl-estado";
   try {
@@ -967,6 +987,8 @@ function conectarFichaCliente(cont, d) {
     } catch (e) { ev.currentTarget.disabled = false; estado.textContent = e.message; estado.className = "cl-estado mal"; }
   });
   $("cli-unir").addEventListener("click", () => unirOtroCliente(c, d));
+  cont.querySelectorAll("[data-unir-dup]").forEach(b => b.addEventListener("click", () =>
+    unirOtroCliente(c, d, { id: Number(b.dataset.unirDup), nombre: b.dataset.unirNombre, marcas: Number(b.dataset.unirMarcas) })));
   $("cli-borrar").addEventListener("click", async () => {
     if (!confirm(`¿Borrar a ${c.nombre} y sus ${d.marcas.length} marca(s) de la cartera? No se puede deshacer (para dejar de vigilarlo sin borrar nada, desmarcá «Cliente activo»).`)) return;
     try { await apiJson(`/api/clientes/${c.id}`, "DELETE"); cerrarModal(); cargarResumen(); pintarClientes(); }
@@ -991,7 +1013,12 @@ function conectarFichaCliente(cont, d) {
     if (log.length) $("cli-sumar-estado").className = "cl-estado mal";
   });
 
-  $("cli-buscar-toggle").addEventListener("click", () => { $("cli-buscar").hidden = !$("cli-buscar").hidden; });
+  // 03/12/2026: con el CUIT conocido (del cliente o de su formulario), el botón ya busca y muestra el listado.
+  $("cli-buscar-toggle").addEventListener("click", ev => {
+    const caja = $("cli-buscar"), abrir = caja.hidden;
+    caja.hidden = !abrir;
+    if (abrir && ev.currentTarget.dataset.cuit && !$("bt-res").innerHTML.trim()) $("bt-ir").click();
+  });
   $("bt-ir").addEventListener("click", async ev => {
     const res = $("bt-res"); ev.currentTarget.disabled = true; res.innerHTML = '<p class="crm-cargando">Consultando INPI…</p>';
     try {

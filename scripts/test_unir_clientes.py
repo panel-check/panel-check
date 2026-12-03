@@ -79,13 +79,24 @@ class TestUnirClientes(unittest.TestCase):
         self.assertEqual(r["completados"], ["email"])
         self.assertFalse([s for s, _ in cur.sql if s.startswith(("UPDATE", "DELETE"))])
 
+    def test_cuit_con_guiones_es_el_mismo(self):
+        cur = CursorFalso([cli(1, "20-29248841-7"), cli(2, "20292488417")])
+        r = cartera.unir_clientes(cur, 2, 1)
+        self.assertTrue(r["movidas"])
+
     def test_une_completa_y_borra(self):
         cur = CursorFalso([cli(1, notas="uno"), cli(2, "20222222222", telefono="11", notas="dos")])
         r = cartera.unir_clientes(cur, 2, 1)
         self.assertEqual(set(r["completados"]), {"cuit", "telefono"})
         sqls = [s for s, _ in cur.sql]
         self.assertTrue(any(s.startswith("UPDATE cartera_marcas") for s in sqls))
-        self.assertTrue(sqls[-1].startswith("DELETE FROM clientes"))
+        self.assertTrue(any(s.startswith("DELETE FROM clientes") for s in sqls))
+        # 03/12/2026: los trabajos y las notas de Seguimientos pasan al cliente que queda (antes se borraban)
+        self.assertTrue(any(s.startswith("UPDATE trabajos SET cliente_id") for s in sqls))
+        self.assertTrue(any(s.startswith("UPDATE clientes_notas SET cliente_id") for s in sqls))
+        borrar = next(i for i, s in enumerate(sqls) if s.startswith("DELETE FROM clientes"))
+        mover = max(i for i, s in enumerate(sqls) if s.startswith("UPDATE trabajos SET"))
+        self.assertLess(mover, borrar)
         notas = [p for s, p in cur.sql if s.startswith("UPDATE clientes SET notas")][0]
         self.assertEqual(notas[0], "uno\n\ndos")
 
