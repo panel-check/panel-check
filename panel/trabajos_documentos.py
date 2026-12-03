@@ -19,6 +19,7 @@ TIPOS = {
     "poder": "Poder firmado",
     "toma": "Toma de intervención firmada",
     "desiste": "Desiste firmado",
+    "contestacion": "Contestación de vista firmada",   # 03/12/2026
     "otro": "Documento firmado",
 }
 MAX_ARCHIVOS = 20

@@ -876,7 +876,7 @@ function escritosDelServicio(servicio) {
   if (servicio === "vista" || servicio === "oposicion" || servicio === "oposicion_adm") return ["toma", "poder", "poderSimple", "desiste"];
   return ["poder", "poderSimple", "toma", "desiste"];
 }
-function tipoDocPorDefecto(servicio) { return servicio === "desistimiento" ? "desiste" : "poder"; }
+function tipoDocPorDefecto(servicio) { return servicio === "desistimiento" ? "desiste" : servicio === "vista" ? "contestacion" : "poder"; }
 function tamano(b) { return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`; }
 
 // Formularios que completó el cliente (01/12/2026, ITERRA): fecha, tipo, archivos y link a las respuestas.
@@ -909,14 +909,15 @@ function bloqueDocumentos(d) {
     <div class="sg-escritos"><span class="sg-escritos-lbl">Generar:</span>${botones}</div>
     <div class="sg-escrito-caja" id="escrito-caja" hidden></div>
     <div class="sg-docs-cab"><span>Firmados, en PDF para el INPI</span>
-      <button type="button" class="sg-btn sg-btn-mini" data-subir-doc>⬆ Subir firmado</button></div>
+      <span class="sg-docs-botones">${t.servicio === "vista" && tipos.contestacion ? `<button type="button" class="sg-btn sg-btn-mini" data-subir-doc="contestacion" title="Fotos de la contestación de vista firmada: se ordenan y se arma un solo PDF para el INPI">⬆ Subir contestación de vista</button>` : ""}
+      <button type="button" class="sg-btn ${t.servicio === "vista" ? "sg-btn-suave " : ""}sg-btn-mini" data-subir-doc>⬆ Subir firmado</button></span></div>
     <form class="sg-subir" id="form-subir-doc" hidden>
-      <p class="sg-exp-aviso">Sacale una foto a cada hoja firmada (o subí el PDF). Podés elegir varias: cada foto es una página, en el orden de abajo. El panel las endereza, las achica y arma un solo PDF.</p>
+      <p class="sg-exp-aviso">Sacale una foto a cada hoja firmada (o subí el PDF). <b>Podés elegir varias fotos juntas</b> (o arrastrarlas acá): cada foto es una página. Ordenalas <b>arrastrándolas</b> o con ↑ ↓ y el panel las endereza, las achica y arma un solo PDF en ese orden.</p>
       <div class="sg-subir-fila">
         <label>Qué es <select name="tipo">${opTipos}</select></label>
         <label class="sg-check"><input type="checkbox" name="escaneo" checked /> Blanco y negro, como escaneo</label>
       </div>
-      <label class="sg-subir-archivos">📷 Elegir fotos o PDF<input type="file" name="archivos" multiple accept="image/*,application/pdf" /></label>
+      <label class="sg-subir-archivos" id="subir-zona">📷 Elegir fotos o PDF (varias a la vez)<input type="file" name="archivos" multiple accept="image/*,application/pdf" /></label>
       <ol class="sg-subir-lista" id="subir-lista"></ol>
       <div class="sg-subir-fila"><button type="submit" class="sg-btn sg-btn-mini" id="subir-ir" disabled>Armar el PDF</button>
         <button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-cancelar-subida>Cancelar</button><span class="sg-subir-estado" id="subir-estado"></span></div>
@@ -950,7 +951,7 @@ function pintarSubida() {
   ol.innerHTML = subida.archivos.map((f, i) => {
     const img = f.type.startsWith("image/") && !/hei[cf]/i.test(f.type) ? URL.createObjectURL(f) : null;
     if (img) subida.urls.push(img);
-    return `<li>${img ? `<img src="${img}" alt="" />` : `<span class="ico">${/pdf/i.test(f.type) ? "PDF" : "?"}</span>`}
+    return `<li draggable="true" data-pag="${i}" title="Arrastrá para cambiar el orden"><span class="pag">${i + 1}</span>${img ? `<img src="${img}" alt="" />` : `<span class="ico">${/pdf/i.test(f.type) ? "PDF" : "?"}</span>`}
       <span class="nom">${esc(f.name)} <small>${tamano(f.size)}</small></span>
       <span class="acc"><button type="button" data-mover="${i}" data-dir="-1" ${i ? "" : "disabled"} title="Subir">↑</button>
         <button type="button" data-mover="${i}" data-dir="1" ${i < subida.archivos.length - 1 ? "" : "disabled"} title="Bajar">↓</button>
@@ -960,9 +961,15 @@ function pintarSubida() {
   $("subir-ir").textContent = subida.archivos.length > 1 ? `Armar el PDF (${subida.archivos.length} archivos)` : "Armar el PDF";
 }
 document.addEventListener("click", async (ev) => {
-  if (ev.target.closest("[data-subir-doc]")) {
-    const f = $("form-subir-doc"); f.hidden = !f.hidden;
-    if (!f.hidden) { subida.archivos = []; f.reset(); $("subir-estado").textContent = ""; pintarSubida(); }
+  const sb = ev.target.closest("[data-subir-doc]");
+  if (sb) {
+    const f = $("form-subir-doc"), tipo = sb.dataset.subirDoc;
+    f.hidden = !(f.hidden || (tipo && f.elements.tipo.value !== tipo));
+    if (!f.hidden) {
+      subida.archivos = []; f.reset(); $("subir-estado").textContent = ""; pintarSubida();
+      if (tipo) f.elements.tipo.value = tipo;
+      f.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
     return;
   }
   if (ev.target.closest("[data-cancelar-subida]")) { $("form-subir-doc").hidden = true; subida.archivos = []; pintarSubida(); return; }
@@ -979,6 +986,48 @@ document.addEventListener("click", async (ev) => {
     try { await pedir(`/api/trabajos/${sg.abierto}/documentos/${del.dataset.borrarDoc}`, { method: "DELETE" }); abrirFicha(sg.abierto); }
     catch (e) { mostrarAviso(`No se pudo borrar: ${e.message}`, "aviso"); }
   }
+});
+// Ordenar las páginas arrastrándolas (03/12/2026) y soltar fotos sobre la zona de «Elegir fotos».
+document.addEventListener("dragstart", (ev) => {
+  const li = ev.target.closest?.("#subir-lista li[data-pag]");
+  if (!li) return;
+  subida.arrastrando = Number(li.dataset.pag);
+  ev.dataTransfer.effectAllowed = "move";
+  ev.dataTransfer.setData("text/plain", li.dataset.pag);
+  li.classList.add("arrastrando");
+});
+document.addEventListener("dragover", (ev) => {
+  const li = ev.target.closest?.("#subir-lista li[data-pag]");
+  const zona = ev.target.closest?.("#subir-zona");
+  if (li && subida.arrastrando != null) {
+    ev.preventDefault();
+    document.querySelectorAll("#subir-lista li.destino").forEach((x) => x.classList.remove("destino"));
+    li.classList.add("destino");
+  } else if (zona && ev.dataTransfer?.types?.includes("Files")) {
+    ev.preventDefault(); zona.classList.add("encima");
+  }
+});
+document.addEventListener("dragleave", (ev) => { ev.target.closest?.("#subir-zona")?.classList.remove("encima"); });
+document.addEventListener("drop", (ev) => {
+  const li = ev.target.closest?.("#subir-lista li[data-pag]");
+  const zona = ev.target.closest?.("#subir-zona, #form-subir-doc");
+  if (li && subida.arrastrando != null) {
+    ev.preventDefault();
+    const de = subida.arrastrando, a = Number(li.dataset.pag);
+    subida.arrastrando = null;
+    if (de !== a) { const [x] = subida.archivos.splice(de, 1); subida.archivos.splice(a, 0, x); }
+    return pintarSubida();
+  }
+  if (zona && ev.dataTransfer?.files?.length) {
+    ev.preventDefault();
+    $("subir-zona")?.classList.remove("encima");
+    subida.archivos.push(...[...ev.dataTransfer.files].filter((f) => /^image\//.test(f.type) || /pdf/i.test(f.type)));
+    pintarSubida();
+  }
+});
+document.addEventListener("dragend", () => {
+  subida.arrastrando = null;
+  document.querySelectorAll("#subir-lista li.arrastrando, #subir-lista li.destino").forEach((x) => x.classList.remove("arrastrando", "destino"));
 });
 document.addEventListener("change", (ev) => {
   const inp = ev.target.closest('#form-subir-doc input[type="file"]');
