@@ -116,7 +116,8 @@ def servicios_publicos():
              "auto_desde": s.get("auto_desde"), "auto_etapas": s.get("auto_etapas") or [],
              "permite_sin_cargo": bool(s.get("sin_cargo")), "plazo_desde": s.get("plazo_desde"),
              "es_informe_avanzado": s["id"] == "informe_avanzado",
-             "plazo_texto": _plazo_texto(s["plazo"])} for s in SERVICIOS]
+             "plazo_texto": "30 días corridos o 10 hábiles" if s["id"] == "vista" else _plazo_texto(s["plazo"]),
+             "plazos_vista": PLAZOS_VISTA_TEXTO if s["id"] == "vista" else None} for s in SERVICIOS]
 
 
 # Columna «Follow ups» (30/11/2026): no es un servicio (no se crean trabajos ahí). Muestra una tarjeta por cada
@@ -304,7 +305,58 @@ def sumar_meses(d, meses):
     return d.replace(year=anio, month=mes, day=min(d.day, calendar.monthrange(anio, mes)[1]))
 
 
-def vencimiento(sid, notificacion, plazo_presentar=None, contratacion=None):
+# ── Plazo de la vista (03/12/2026) ─────────────────────────────────────────────────────────────────────────
+# Las vistas de fondo tienen 30 días corridos desde la notificación; las formales y las de productos/servicios,
+# 10 días hábiles. El plazo sale de: lo elegido a mano en el trabajo (plazo_vista), o lo que leyó el panel en el
+# PDF de la vista (marcas.vista_plazo, «10 días hábiles», «30 días corridos + 10 días hábiles»), o los 30 días
+# corridos de siempre. Con dos plazos (vista de fondo y formal a la vez) vale el que vence antes.
+PLAZOS_VISTA = {"30c": [(30, "corridos")], "10h": [(10, "habiles")]}
+PLAZOS_VISTA_TEXTO = {"30c": "30 días corridos", "10h": "10 días hábiles"}
+_FERIADOS = {"fechas": frozenset(), "cargado": None}
+
+
+def fijar_feriados(cur):
+    """Carga (una vez por hora) los feriados que no son días hábiles, de la tabla que llena scripts/feriados.py."""
+    import time
+    if _FERIADOS["cargado"] and time.time() - _FERIADOS["cargado"] < 3600:
+        return
+    try:
+        cur.execute("SAVEPOINT feriados")
+        cur.execute("SELECT fecha::text AS f FROM feriados WHERE activo AND tipo = ANY(%s)",
+                    (["inamovible", "trasladable", "especial"],))
+        filas = cur.fetchall()
+        cur.execute("RELEASE SAVEPOINT feriados")
+        _FERIADOS["fechas"] = frozenset((r["f"] if isinstance(r, dict) else r[0]) for r in filas)
+    except Exception as e:
+        cur.execute("ROLLBACK TO SAVEPOINT feriados")
+        print(f"[seguimientos] feriados: {e}")
+    _FERIADOS["cargado"] = time.time()
+
+
+def sumar_habiles(d, n, feriados=None):
+    """n días hábiles después de d (lunes a viernes, sin feriados)."""
+    feriados = _FERIADOS["fechas"] if feriados is None else feriados
+    while n > 0:
+        d += _dt.timedelta(days=1)
+        if d.weekday() < 5 and d.isoformat() not in feriados:
+            n -= 1
+    return d
+
+
+def plazos_de_vista(t):
+    """([(n, "corridos"|"habiles")], origen, texto) del plazo de un trabajo de vista, o (None, None, None)."""
+    elegido = t.get("plazo_vista")
+    if elegido in PLAZOS_VISTA:
+        return PLAZOS_VISTA[elegido], "manual", PLAZOS_VISTA_TEXTO[elegido]
+    leido = t.get("vista_plazo_inpi") or ""
+    plazos = [(int(n), "habiles" if u.lower().startswith("h") else "corridos")
+              for n, u in re.findall(r"(\d+)\s*d[ií]as\s+(h[aá]biles|corridos)", leido, re.I)]
+    if plazos:
+        return plazos, "inpi", leido
+    return None, None, None
+
+
+def vencimiento(sid, notificacion, plazo_presentar=None, contratacion=None, plazos=None):
     """Fecha en que vence el plazo del trabajo, o None si el servicio no tiene o falta la notificación.
     Oposición que presentamos nosotros (sale de una alerta de vigilancia, 22/11/2026): mientras no haya
     notificación, vence el plazo para presentarla (30 días corridos desde la publicación de la marca nueva);
@@ -316,6 +368,8 @@ def vencimiento(sid, notificacion, plazo_presentar=None, contratacion=None):
         n = a_fecha(contratacion)
     if not n:
         return a_fecha(plazo_presentar) if sid == "oposicion" else None
+    if sid == "vista" and plazos:
+        return min(sumar_habiles(n, c) if tipo == "habiles" else n + _dt.timedelta(days=c) for c, tipo in plazos)
     unidad, cant = s["plazo"]
     return sumar_meses(n, cant) if unidad == "meses" else n + _dt.timedelta(days=cant)
 
@@ -327,7 +381,7 @@ def plazo_cumplido(sid, etapa) -> bool:
 
 
 def alerta(sid, notificacion, estado="activo", hoy=None, etapa=0, plazo_presentar=None, nos_oponemos=False,
-           contratacion=None):
+           contratacion=None, plazos=None):
     """{nivel, texto, dias}. Niveles: vencido, rojo (≤3 días), amarillo (≤7), verde,
     falta (servicio con plazo sin notificación cargada), cumplido (la etapa ya cumplió el plazo),
     ninguno (sin vencimiento), cerrado."""
@@ -339,7 +393,7 @@ def alerta(sid, notificacion, estado="activo", hoy=None, etapa=0, plazo_presenta
         return {"nivel": "ninguno", "texto": "Sin vencimiento", "dias": None}
     if plazo_cumplido(sid, etapa):
         return {"nivel": "cumplido", "texto": "✓ " + s["etapas"][s["cumple_en"] - 1], "dias": None}
-    v = vencimiento(sid, notificacion, plazo_presentar, contratacion)
+    v = vencimiento(sid, notificacion, plazo_presentar, contratacion, plazos)
     if not v:
         if s.get("plazo_desde") == "contratacion":
             return {"nivel": "falta", "texto": "Cargar fecha de pago", "dias": None}
@@ -418,10 +472,13 @@ def completar(t, hoy=None):
     nos_oponemos = bool(t.get("alerta_id"))
     t["nos_oponemos"] = nos_oponemos
     presentar = t.get("plazo_presentar") if nos_oponemos else None   # solo cuenta en las oposiciones que presentamos
-    t["vencimiento"] = vencimiento(t.get("servicio"), t.get("notificacion"), presentar, t.get("contratacion"))
+    plazos, origen, texto = plazos_de_vista(t) if t.get("servicio") == "vista" else (None, None, None)
+    t["plazo_origen"] = origen or ("defecto" if s.get("plazo") else None)
+    t["plazo_texto"] = texto or _plazo_texto(s.get("plazo"))
+    t["vencimiento"] = vencimiento(t.get("servicio"), t.get("notificacion"), presentar, t.get("contratacion"), plazos)
     t["vence_presentar"] = bool(nos_oponemos and not t.get("notificacion") and t["vencimiento"])
     t["alerta"] = alerta(t.get("servicio"), t.get("notificacion"), t.get("estado") or "activo", hoy, etapa,
-                         presentar, nos_oponemos, t.get("contratacion"))
+                         presentar, nos_oponemos, t.get("contratacion"), plazos)
     if t.get("servicio") == "informe_avanzado":
         t.update(resumen_informe_avanzado(t))
     return t
@@ -472,6 +529,8 @@ TABLAS = [
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS informe_vistas INTEGER",
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS informe_oposiciones INTEGER",
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS viene_de INTEGER REFERENCES trabajos(id) ON DELETE SET NULL",
+    # 03/12/2026: plazo de la vista elegido a mano ("30c" = 30 días corridos, "10h" = 10 días hábiles; NULL = automático)
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS plazo_vista TEXT",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_trabajos_alerta ON trabajos(alerta_id) WHERE alerta_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_trabajos_estado ON trabajos(estado)",
     """CREATE TABLE IF NOT EXISTS trabajos_bitacora (

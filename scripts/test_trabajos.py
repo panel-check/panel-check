@@ -558,5 +558,41 @@ class TomaIntervencion(unittest.TestCase):
             self.assertIn(tc.ETAPA_TOMA, s["auto_etapas"])
 
 
+class PlazoVista(unittest.TestCase):
+    """Vista formal: 10 días hábiles; de fondo: 30 corridos (03/12/2026)."""
+    def setUp(self):
+        tc._FERIADOS["fechas"] = frozenset({"2026-12-08", "2026-12-25"})
+
+    def tearDown(self):
+        tc._FERIADOS["fechas"] = frozenset()
+
+    def test_por_defecto_30_corridos(self):
+        t = tc.completar({"servicio": "vista", "notificacion": "2026-12-02", "etapa": 1}, dt.date(2026, 12, 3))
+        self.assertEqual(t["vencimiento"], dt.date(2027, 1, 1))
+        self.assertEqual(t["plazo_origen"], "defecto")
+
+    def test_diez_habiles_a_mano_sin_feriados(self):
+        t = tc.completar({"servicio": "vista", "notificacion": "2026-12-02", "etapa": 1, "plazo_vista": "10h"},
+                         dt.date(2026, 12, 3))
+        # 3,4,7,9,10,11,14,15,16,17 (el 8 es feriado)
+        self.assertEqual(t["vencimiento"], dt.date(2026, 12, 17))
+        self.assertEqual((t["plazo_origen"], t["plazo_texto"]), ("manual", "10 días hábiles"))
+
+    def test_lo_que_dice_la_vista(self):
+        t = tc.completar({"servicio": "vista", "notificacion": "2026-12-02", "etapa": 1,
+                          "vista_plazo_inpi": "30 días corridos + 10 días hábiles"}, dt.date(2026, 12, 3))
+        self.assertEqual(t["vencimiento"], dt.date(2026, 12, 17))   # el que vence antes
+        self.assertEqual(t["plazo_origen"], "inpi")
+        # lo elegido a mano gana
+        t = tc.completar({"servicio": "vista", "notificacion": "2026-12-02", "etapa": 1, "plazo_vista": "30c",
+                          "vista_plazo_inpi": "10 días hábiles"}, dt.date(2026, 12, 3))
+        self.assertEqual(t["vencimiento"], dt.date(2027, 1, 1))
+
+    def test_otros_servicios_no_cambian(self):
+        t = tc.completar({"servicio": "oposicion", "notificacion": "2026-12-02", "etapa": 1, "plazo_vista": "10h"},
+                         dt.date(2026, 12, 3))
+        self.assertEqual(t["vencimiento"], dt.date(2027, 3, 2))
+
+
 if __name__ == "__main__":
     unittest.main()

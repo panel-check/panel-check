@@ -670,11 +670,18 @@ function bloqueCuenta(t, s) {
   if (a.nivel === "falta" && t.nos_oponemos)
     return caja("falta", `«${esc(t.contraparte || "La marca")}» todavía no salió publicada`, "Los 30 días corridos para presentar la oposición empiezan con la publicación: el panel los carga solo.");
   if (a.nivel === "falta")
-    return caja("falta", "Falta la fecha de notificación", `Cargala en Datos y el vencimiento se calcula solo (${esc(s.plazo_texto)}).`);
+    return caja("falta", "Falta la fecha de notificación", `Cargala en Datos y el vencimiento se calcula solo (${esc(t.plazo_texto || s.plazo_texto)}).`);
   if (t.vence_presentar)
     return caja(a.nivel, `${esc(a.texto)} <span class="fecha">(${fechaLarga(t.vencimiento)})</span>`, "Plazo para presentar la oposición · 30 días corridos desde la publicación. Con la notificación cargada pasa a los 3 meses de negociación.");
-  return caja(a.nivel, `${esc(a.texto)} <span class="fecha">(${fechaLarga(t.vencimiento)})</span>`, `Notificado el ${fecha(t.notificacion)}`);
+  const plazoVista = t.servicio === "vista" && t.plazo_texto
+    ? ` · ${esc(t.plazo_texto)}${t.plazo_origen === "inpi" ? " (lo dice la vista)" : t.plazo_origen === "manual" ? " (elegido a mano)" : ""} <button type="button" class="sg-cambiar-plazo" data-ir-plazo title="Cambiar el plazo en Datos">cambiar</button>` : "";
+  return caja(a.nivel, `${esc(a.texto)} <span class="fecha">(${fechaLarga(t.vencimiento)})</span>`, `Notificado el ${fecha(t.notificacion)}${plazoVista}`);
 }
+document.addEventListener("click", (ev) => {
+  if (!ev.target.closest("[data-ir-plazo]")) return;
+  const sel = document.querySelector('#ficha [data-campo="plazo_vista"]');
+  if (sel) { sel.scrollIntoView({ block: "center", behavior: "smooth" }); sel.focus(); }
+});
 
 // Texto de una nota: respeta los saltos de línea, pone en negrita lo que va entre *asteriscos* y, si es largo, se muestra plegado con «Ver más».
 function textoNota(texto) {
@@ -1084,6 +1091,9 @@ function pintarFicha(d) {
           ${s.es_informe_avanzado ? `<label>Vistas <input type="number" min="0" max="50" data-campo="informe_vistas" value="${t.informe_vistas ?? 0}" title="$70.000 cada una" /></label>
             <label>Oposiciones <input type="number" min="0" max="50" data-campo="informe_oposiciones" value="${t.informe_oposiciones ?? 0}" title="$80.000 cada una" />${t.informe_precio_texto ? `<small>Total del informe: ${esc(t.informe_precio_texto)}</small>` : ""}</label>` : ""}
           ${s.permite_sin_cargo ? `<label class="sg-check"><input type="checkbox" data-campo="sin_cargo" ${t.sin_cargo ? "checked" : ""} /> Trámite sin cargo <small>(no se cobró seña)</small></label>` : ""}
+          ${s.plazos_vista ? `<label>Plazo de la vista <select data-campo="plazo_vista" title="Vista de fondo: 30 días corridos. Vista formal o de productos/servicios: 10 días hábiles (sin fines de semana ni feriados).">
+              <option value="" ${!t.plazo_vista ? "selected" : ""}>Automático${t.plazo_origen === "inpi" ? ` · ${esc(t.plazo_texto)} (lo dice la vista)` : " · 30 días corridos"}</option>
+              ${Object.entries(s.plazos_vista).map(([k, v]) => `<option value="${k}" ${t.plazo_vista === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>` : ""}
           ${s.con_vencimiento ? `<label>Notificación <input type="date" data-campo="notificacion" value="${esc(t.notificacion || "")}" /></label>
           <label>Vencimiento <span class="calc">${t.vencimiento ? fecha(t.vencimiento, true) : "—"}</span></label>` : ""}
           ${campoLink("carpeta_drive", "Carpeta de Drive", t.carpeta_drive, "https://drive.google.com/…", "cargada")}
@@ -1373,7 +1383,7 @@ document.addEventListener("change", (ev) => {
   const campo = c.dataset.campo;
   const valor = c.type === "checkbox" ? c.checked : (c.value.trim() || null);
   // Los campos que cambian cálculos o el diseño de la ficha la redibujan; el resto no (así no se pierde el foco).
-  guardar({ [campo]: valor }, ["servicio", "notificacion", "acta", "contratacion", "carpeta_drive", "comprobante", "sin_cargo", "informe_sobre", "informe_vistas", "informe_oposiciones"].includes(campo));
+  guardar({ [campo]: valor }, ["servicio", "notificacion", "acta", "contratacion", "carpeta_drive", "comprobante", "sin_cargo", "informe_sobre", "informe_vistas", "informe_oposiciones", "plazo_vista"].includes(campo));
 });
 
 // ── ↻ Actualizar INPI desde la ficha del trabajo (27/11/2026): lo mismo que el botón de la ficha de la marca en

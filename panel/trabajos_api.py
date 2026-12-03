@@ -67,6 +67,7 @@ class TrabajoNuevo(BaseModel):
     informe_sobre: Optional[str] = None
     informe_vistas: Optional[int] = None
     informe_oposiciones: Optional[int] = None
+    plazo_vista: Optional[str] = None   # "30c" | "10h" | "" (automático)
 
 
 class TrabajoCambios(BaseModel):
@@ -86,6 +87,7 @@ class TrabajoCambios(BaseModel):
     informe_sobre: Optional[str] = None
     informe_vistas: Optional[int] = None
     informe_oposiciones: Optional[int] = None
+    plazo_vista: Optional[str] = None   # "30c" | "10h" | "" (automático)
 
 
 class OrdenColumnas(BaseModel):
@@ -174,6 +176,10 @@ def _campos(body, parcial):
         if body.informe_sobre and body.informe_sobre not in tc.INFORME_SOBRE:
             raise HTTPException(status_code=400, detail="El informe avanzado es por una vista o por una oposición")
         out["informe_sobre"] = body.informe_sobre or None
+    if "plazo_vista" in enviados and body.plazo_vista is not None:
+        if body.plazo_vista and body.plazo_vista not in tc.PLAZOS_VISTA:
+            raise HTTPException(status_code=400, detail="Plazo de vista inválido")
+        out["plazo_vista"] = body.plazo_vista or None
     for k in ("informe_vistas", "informe_oposiciones"):
         if k in enviados and getattr(body, k) is not None:
             n = int(getattr(body, k))
@@ -195,6 +201,8 @@ SQL_LISTA = """
     SELECT t.*, c.nombre AS cliente, c.cuit AS cliente_cuit, c.contacto AS cliente_contacto, c.email AS cliente_email, c.telefono AS cliente_telefono,
            COALESCE(t.acta, cm.acta) AS acta_efectiva, (t.acta IS NULL AND cm.acta IS NOT NULL) AS acta_auto,
            cm.estado_tramite, cm.ultimo_movimiento, cm.ultimo_movimiento_fecha,
+           (SELECT mk.vista_plazo FROM marcas mk WHERE t.servicio = 'vista' AND mk.acta = COALESCE(t.acta, cm.acta)
+              AND mk.vista_plazo IS NOT NULL LIMIT 1) AS vista_plazo_inpi,
            (SELECT COUNT(*) FROM informes_viabilidad i
              WHERE i.cliente_id = t.cliente_id AND i.archivado_en IS NULL
                AND upper(btrim(i.marca)) = upper(btrim(t.marca))) AS informes
@@ -218,6 +226,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
         return conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
 
     def _uno(cur, tid):
+        tc.fijar_feriados(cur)   # para los 10 días hábiles de las vistas formales (03/12/2026)
         cur.execute(SQL_LISTA + " WHERE t.id = %s", (tid,))
         t = cur.fetchone()
         if not t:
@@ -660,6 +669,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
         with conexion() as conn, rcur(conn) as cur:
             _deteccion_periodica(conn, cur)
             _sincronizar_seguro(conn, cur)
+            tc.fijar_feriados(cur)
             cur.execute(SQL_LISTA + donde, val)
             hoy = tc.hoy_ar()
             filas = tc.ordenar([tc.completar(dict(f), hoy) for f in cur.fetchall()])
