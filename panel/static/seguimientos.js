@@ -931,12 +931,14 @@ document.addEventListener("toggle", (ev) => {
 
 // Generar: abre el generador en la caja de la ficha (el mismo de Clientes → Poderes), con las actas del trabajo tildadas.
 document.addEventListener("click", (ev) => {
-  const b = ev.target.closest("[data-escrito]");
+  // 04/12/2026: solo los botones. La caja guardaba el escrito abierto en data-escrito y un clic adentro (tildar
+  // la segunda marca) la tomaba como el botón y la cerraba.
+  const b = ev.target.closest("button[data-escrito]");
   if (!b || !sg.ficha || !sg.ficha.trabajo) return;
   const caja = $("escrito-caja"), k = b.dataset.escrito, t = sg.ficha.trabajo;
-  if (!caja.hidden && caja.dataset.escrito === k) { caja.hidden = true; caja.dataset.escrito = ""; b.classList.remove("activo"); return; }
-  document.querySelectorAll("[data-escrito]").forEach((x) => x.classList.toggle("activo", x === b));
-  caja.hidden = false; caja.dataset.escrito = k;
+  if (!caja.hidden && caja.dataset.abierto === k) { caja.hidden = true; caja.dataset.abierto = ""; b.classList.remove("activo"); return; }
+  document.querySelectorAll("button[data-escrito]").forEach((x) => x.classList.toggle("activo", x === b));
+  caja.hidden = false; caja.dataset.abierto = k;
   const actas = [t.acta_efectiva, ...(t.actas_extra || [])].filter(Boolean);
   Escritos[k](caja, t.cliente_id, { actas });
 });

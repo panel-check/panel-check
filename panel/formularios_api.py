@@ -104,6 +104,19 @@ class Apoderado(BaseModel):
     texto: str
 
 
+
+def _unir_pdfs(pdfs: list) -> bytes:
+    """Varios PDF en uno solo, en el orden dado (04/12/2026: toma de intervención y desiste de varias marcas)."""
+    import io
+    from pypdf import PdfReader, PdfWriter
+    w = PdfWriter()
+    for b in pdfs:
+        for pg in PdfReader(io.BytesIO(b)).pages:
+            w.add_page(pg)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
 def leer_apoderado(cur) -> str:
     cur.execute("SELECT valor FROM vigilancia_config WHERE clave = 'poder_apoderado'")
     f = cur.fetchone()
@@ -670,7 +683,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
 
     @router.post("/api/clientes/{cliente_id}/toma-intervencion")
     def generar_toma(cliente_id: int, body: PedidoTomas, formato: str = "pdf", _: str = Depends(verificar_login)):
-        """Un documento por marca; si se piden varias, devuelve un ZIP."""
+        """Un documento por marca; varias en PDF → un solo PDF (una hoja por marca); varias en Word → ZIP."""
         items = []
         for it in body.items:
             d = {k: (getattr(it, k) or "").strip() for k in DatosToma.model_fields}
@@ -698,6 +711,9 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             contenido, nombre = gen(items[0], apoderado), ti.nombre_archivo(items[0], formato)
             mime = ("application/vnd.openxmlformats-officedocument.wordprocessingml.document" if formato == "docx"
                     else "application/pdf")
+        elif formato == "pdf":   # varias marcas en PDF: un solo archivo, una hoja por marca
+            contenido, mime = _unir_pdfs([ti.generar_pdf(d, apoderado) for d in items]), "application/pdf"
+            nombre = "Tomas_de_intervencion_" + (re.sub(r"[^A-Za-z0-9]+", "_", cli["nombre"]).strip("_")[:40] or "cliente") + ".pdf"
         else:
             contenido, mime = ti.generar_zip(items, apoderado, formato), "application/zip"
             nombre = "Tomas_de_intervencion_" + (re.sub(r"[^A-Za-z0-9]+", "_", cli["nombre"]).strip("_")[:40] or "cliente") + ".zip"
@@ -726,7 +742,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
 
     @router.post("/api/clientes/{cliente_id}/desiste")
     def generar_desiste(cliente_id: int, body: PedidoDesiste, formato: str = "pdf", _: str = Depends(verificar_login)):
-        """Un escrito DESISTE por marca; si se piden varias, devuelve un ZIP."""
+        """Un DESISTE por marca; varias en PDF → un solo PDF; varias en Word → ZIP."""
         items = []
         for it in body.items:
             d = {k: (getattr(it, k) or "").strip() for k in DatosDesiste.model_fields}
@@ -750,6 +766,9 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             contenido, nombre = gen(items[0], apoderado), ds.nombre_archivo(items[0], formato)
             mime = ("application/vnd.openxmlformats-officedocument.wordprocessingml.document" if formato == "docx"
                     else "application/pdf")
+        elif formato == "pdf":   # varias marcas en PDF: un solo archivo, una hoja por marca
+            contenido, mime = _unir_pdfs([ds.generar_pdf(d, apoderado) for d in items]), "application/pdf"
+            nombre = "Desiste_" + (re.sub(r"[^A-Za-z0-9]+", "_", cli["nombre"]).strip("_")[:40] or "cliente") + ".pdf"
         else:
             contenido, mime = ds.generar_zip(items, apoderado, formato), "application/zip"
             nombre = "Desiste_" + (re.sub(r"[^A-Za-z0-9]+", "_", cli["nombre"]).strip("_")[:40] or "cliente") + ".zip"
