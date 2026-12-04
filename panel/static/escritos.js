@@ -116,7 +116,7 @@
       : hayOp ? "Vienen tildadas las marcas con oposición abierta." : "Ninguna marca tiene oposición abierta: tildá las que necesites.";
     caja.innerHTML = `
       <h4 style="margin-top:0">Toma de intervención</h4>
-      <p class="crm-gris" style="margin:0 0 8px">Se genera <strong>un documento por marca</strong> con el modelo del estudio. ${texto} Podés corregir los datos antes de bajarlos; si elegís varias, se baja un ZIP.</p>
+      <p class="crm-gris" style="margin:0 0 8px">Se genera <strong>un documento por marca</strong> con el modelo del estudio. ${texto} Podés corregir los datos antes de bajarlos. Si elegís varias, el <strong>PDF</strong> sale en un solo archivo con una hoja por marca (el Word, en un ZIP).</p>
       <div style="overflow-x:auto"><table class="cl-tabla"><thead><tr><th></th><th>Acta</th><th>Marca</th><th>Clase</th><th>Tipo</th><th>Solicitante</th><th>Fecha</th></tr></thead><tbody>
       ${r.marcas.map((m, i) => `<tr data-i="${i}">
         <td><input type="checkbox" data-sel ${tildada(m, op, m.con_oposicion) ? "checked" : ""}></td>
@@ -141,7 +141,7 @@
     const opcGenero = (g) => ["domiciliada", "domiciliado", "domiciliado/a"].map((x) => `<option ${x === g ? "selected" : ""}>${x}</option>`).join("");
     caja.innerHTML = `
       <h4 style="margin-top:0">Desiste</h4>
-      <p class="crm-gris" style="margin:0 0 8px">Escrito para <strong>desistir de la solicitud de registro</strong> de la marca ante el INPI, firmado por ${e(r.apoderada)} (Matrícula INPI N.º ${e(r.matricula)}) como apoderada del titular, «conforme al poder que obra en el expediente». Se genera <strong>uno por marca</strong>: ${op.actas && op.actas.length ? "vienen tildadas las actas de este trabajo." : una ? "la marca del cliente ya viene tildada." : "tildá la o las marcas a desistir."} Podés corregir los datos antes de bajarlo; si elegís varias, se baja un ZIP.</p>
+      <p class="crm-gris" style="margin:0 0 8px">Escrito para <strong>desistir de la solicitud de registro</strong> de la marca ante el INPI, firmado por ${e(r.apoderada)} (Matrícula INPI N.º ${e(r.matricula)}) como apoderada del titular, «conforme al poder que obra en el expediente». Se genera <strong>uno por marca</strong>: ${op.actas && op.actas.length ? "vienen tildadas las actas de este trabajo." : una ? "la marca del cliente ya viene tildada." : "tildá la o las marcas a desistir."} Podés corregir los datos antes de bajarlo. Si elegís varias, el <strong>PDF</strong> sale en un solo archivo con una hoja por marca (el Word, en un ZIP).</p>
       <div style="overflow-x:auto"><table class="cl-tabla"><thead><tr><th></th><th>Acta</th><th>Marca</th><th>Clase</th><th>Tipo</th><th>Titular</th><th>CUIT / DNI</th><th>Domicilio</th></tr></thead><tbody>
       ${r.marcas.map((m, i) => `<tr data-i="${i}">
         <td><input type="checkbox" data-sel ${tildada(m, op, una) ? "checked" : ""}></td>
@@ -168,7 +168,9 @@
       avisar(caja, "Generando…"); b.disabled = true;
       try {
         await bajar(`${url}?formato=${b.dataset.generar}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) }, nombre);
-        avisar(caja, items.length > 1 ? `Listo: se descargó un ZIP con ${items.length} ${plural}.` : "Listo: se descargó.");
+        avisar(caja, items.length < 2 ? "Listo: se descargó."
+          : b.dataset.generar === "pdf" ? `Listo: se descargó un PDF con ${items.length} hojas, una por marca.`
+          : `Listo: se descargó un ZIP con ${items.length} ${plural}.`);
         if (op.alListo) op.alListo();
       } catch (err) { avisar(caja, err.message, true); }
       b.disabled = false;
