@@ -333,7 +333,7 @@
           <strong>${esc(m.denominacion || "")}</strong>${m.clase != null && m.clase !== "" ? `<span class="cl-tag">Clase ${esc(m.clase)}</span>` : ""}${m.tipo ? `<span class="cl-tag">${esc(m.tipo)}</span>` : ""}<span class="cl-tag ${tono}">${tono === "ok" ? "a favor" : "en contra"}</span></div>
           <div class="inf-ficha-cuerpo">${dl(resto)}${m.nota ? `<div class="inf-largo inf-destacado">${esc(m.nota)}</div>` : ""}</div></div>`;
       }).join("")}</div>` : "";
-    cont.innerHTML = barra(r, "") + `
+    cont.innerHTML = barra(r, '<button type="button" class="cl-btn" id="inf-guion" title="Guion de la llamada con el cliente, ya completado con los datos de este informe">🎤 Leer guion</button>') + `
       <div class="inf-kpis">
         <div class="inf-kpi"><b class="op-ch ${colorCh}">${esc(ch.nivel || "—")}</b><span>chances</span></div>
         <div class="inf-kpi"><b>${vs.length}</b><span>${vs.length === 1 ? "vista" : "vistas"}</span></div>
@@ -371,6 +371,8 @@
       ${caja("Limitaciones", (d.limitaciones || []).length ? lista(d.limitaciones) : "")}
       ${otras.map(([k, v]) => caja(etiqueta(k), Array.isArray(v) && v.length && typeof v[0] === "object" ? tabla(v) : typeof v === "object" ? dl(v) : `<p style="margin:0">${esc(texto(v))}</p>`)).join("")}`;
     cont.querySelectorAll("[data-acta]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); abrirActa(a.dataset.acta); }));
+    const bg = $("inf-guion");
+    if (bg) bg.addEventListener("click", () => gvAbrir(r));
   }
 
   (async function () {

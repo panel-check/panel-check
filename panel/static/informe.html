@@ -78,6 +78,32 @@
   .op-costo { margin-left: auto; font-size: 13px; color: #374151; font-weight: 600; }
   @media (max-width: 640px) { .op-rx-fila { grid-template-columns: 1fr; gap: 2px; } .op-camino p { margin-left: 0; } }
   @media (max-width: 640px) { .inf-grid { grid-template-columns: 1fr; } .inf-grid dt { margin-top: 6px; } .inf-pdf { height: 75vh; } }
+  /* Guion de la reunión (Informe Vista IA) */
+  .gv-modal { position: fixed; inset: 0; z-index: 200; background: rgba(15, 23, 42, .45); display: none; align-items: flex-start; justify-content: center; padding: 4vh 16px 16px; }
+  .gv-modal.abierto { display: flex; }
+  .gv-dialogo { width: 100%; max-width: 760px; max-height: 92vh; background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15, 23, 42, .25); display: flex; flex-direction: column; overflow: hidden; }
+  .gv-cab { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--borde); }
+  .gv-cab h3 { margin: 0; font-size: 16px; color: #1f2430; }
+  .gv-cerrar { background: none; border: 0; font-size: 24px; line-height: 1; cursor: pointer; color: var(--gris); }
+  .gv-indice { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--borde); background: #fafbfc; }
+  .gv-indice a { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--borde); background: #fff; color: #374151; text-decoration: none; }
+  .gv-indice a:hover { border-color: var(--azul); color: var(--azul); }
+  .gv-cuerpo { padding: 6px 20px 20px; overflow-y: auto; position: relative; }
+  .gv-sec { padding: 14px 0; border-bottom: 1px solid var(--borde); font-size: 14px; line-height: 1.55; }
+  .gv-sec:last-child { border-bottom: 0; }
+  .gv-sec-tit { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; color: #1f2430; }
+  .gv-tiempo { font-size: 11px; font-weight: 600; color: var(--gris); background: #eef2f7; border-radius: 999px; padding: 2px 8px; }
+  .gv-sec h4:not(.gv-sec-tit) { font-size: 13px; margin: 10px 0 4px; }
+  .gv-sec ul { margin: 4px 0; padding-left: 20px; }
+  .gv-decir { margin: 6px 0; padding: 8px 12px; background: #f5f9ff; border-left: 3px solid var(--azul); border-radius: 4px; }
+  .gv-nota { margin: 8px 0 0; padding: 7px 10px; background: #fff8e6; border-left: 3px solid #f0b429; border-radius: 4px; font-size: 13px; }
+  .gv-camino { margin: 6px 0; padding: 8px 12px; border: 1px solid var(--borde); border-radius: 8px; }
+  .gv-precio { margin: 8px 0 2px; }
+  .gv-obj dt { font-weight: 600; margin-top: 8px; }
+  .gv-obj dd { margin: 2px 0 0; }
+  .gv-msg { padding: 10px 12px; background: #f3faf6; border: 1px solid #cfe9d9; border-radius: 8px; margin-bottom: 8px; white-space: pre-wrap; }
+  .gv-pie { display: flex; justify-content: flex-end; gap: 8px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--borde); background: #fafbfc; }
+  .gv-estado { margin-right: auto; font-size: 13px; color: var(--verde); }
 </style>
 <script src="/static/sesion.js" defer></script>
 <script src="/static/menu.js?v=his1" defer></script>
@@ -117,6 +143,7 @@
 
 <script src="/static/comun.js?v=nc1"></script>
 <script src="/static/followup.js?v=fu2"></script>
-<script src="/static/informe.js?v=fu2"></script>
+<script src="/static/guion_vista.js?v=gv1"></script>
+<script src="/static/informe.js?v=gv1"></script>
 </body>
 </html>
