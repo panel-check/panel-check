@@ -1,5 +1,5 @@
 /* Guion de la reunión con el cliente para un Informe Vista IA (04/12/2026).
- * Botón «🎤 Leer guion» en /informes/ID (solo informes de vista): abre un cuadro con el guion de la llamada
+ * Botón «🎤 Leer guion» en /informes/ID (informes de vista; el de oposición está en guion_oposicion.js): abre un cuadro con el guion de la llamada
  * ya completado con los datos del informe (marca, vencimiento, qué objeta, chances, poder, preguntas),
  * dividido en secciones. El objetivo de la reunión: dar la info básica y vender el informe avanzado, que es
  * el que dice si conviene contestar la vista o registrar una marca nueva. */
@@ -172,7 +172,8 @@ function gvSecciones(r) {
   return S;
 }
 
-function gvAbrir(r) {
+// Abre el cuadro del guion. Por defecto arma el de vistas; el de oposiciones pasa su propio generador (goSecciones).
+function gvAbrir(r, generador) {
   let modal = document.getElementById("gv-modal");
   if (!modal) {
     modal = document.createElement("div");
@@ -190,7 +191,7 @@ function gvAbrir(r) {
     modal.addEventListener("click", ev => { if (ev.target === modal || ev.target.closest(".gv-cerrar,[data-gv-cerrar]")) cerrar(); });
     document.addEventListener("keydown", ev => { if (ev.key === "Escape" && modal.classList.contains("abierto")) cerrar(); });
   }
-  const secciones = gvSecciones(r);
+  const secciones = (typeof generador === "function" ? generador : gvSecciones)(r);
   const cuerpo = modal.querySelector("#gv-cuerpo");
   modal.querySelector("#gv-titulo").textContent = `🎤 Guion de la reunión · ${(r.datos?.marca_cliente?.denominacion) || r.marca || ""}`;
   modal.querySelector("#gv-indice").innerHTML = secciones.map(s => `<a href="#gv-${s.id}" data-gv-ir="${s.id}">${gvEsc(s.titulo)}</a>`).join("");

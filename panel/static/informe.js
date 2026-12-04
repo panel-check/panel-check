@@ -239,7 +239,7 @@
     const otras = Object.entries(d).filter(([k]) => !conocidas.has(k));
     const signos = cmp.signos && typeof cmp.signos === "object" ? cmp.signos : null;
     const conv = cmp.convivencia && typeof cmp.convivencia === "object" ? cmp.convivencia : (cmp.convivencia ? { resumen: cmp.convivencia } : null);
-    cont.innerHTML = barra(r, "") + `
+    cont.innerHTML = barra(r, '<button type="button" class="cl-btn" id="inf-guion" title="Guion de la llamada con el cliente, ya completado con los datos de este informe">🎤 Leer guion</button>') + `
       <div class="inf-kpis">
         <div class="inf-kpi"><b class="op-ch ${colorCh}">${esc(ch.nivel || "—")}</b><span>chances</span></div>
         <div class="inf-kpi"><b>${ops.length}</b><span>${ops.length === 1 ? "oposición" : "oposiciones"}</span></div>
@@ -291,6 +291,8 @@
       ${caja("Limitaciones", (d.limitaciones || []).length ? lista(d.limitaciones) : "")}
       ${otras.map(([k, v]) => caja(etiqueta(k), Array.isArray(v) && v.length && typeof v[0] === "object" ? tabla(v) : typeof v === "object" ? dl(v) : `<p style="margin:0">${esc(texto(v))}</p>`)).join("")}`;
     cont.querySelectorAll("[data-acta]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); abrirActa(a.dataset.acta); }));
+    const bGuion = $("inf-guion");
+    if (bGuion) bGuion.addEventListener("click", () => gvAbrir(r, goSecciones));
     const bCopiar = $("op-pc-copiar");
     if (bCopiar) bCopiar.addEventListener("click", async () => {
       const t = textoParaCliente(d);
