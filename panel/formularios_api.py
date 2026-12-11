@@ -261,6 +261,15 @@ def crear_router(verificar_login, conexion) -> APIRouter:
     def rcur(conn):
         return conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
 
+    def _marcas_por_cuit(cliente_id: int):
+        """Al llegar un formulario, suma a la ficha del cliente las marcas de INPI con su CUIT (11/12/2026)."""
+        try:
+            import cartera
+            r = cartera.sumar_marcas_por_cuit(conexion, cliente_id, usuario="formulario web")
+            print(f"[formularios] cliente {cliente_id}: {len(r['sumadas'])} marca(s) sumada(s) por CUIT")
+        except Exception as e:
+            print(f"[formularios] marcas por CUIT del cliente {cliente_id}: {e}")
+
     def _aviso_en_segundo_plano(respuesta_id: int):
         # Cuenta, remitente y destinatarios: los de la pestaña Mails del panel.
         cfg_mail = mails_core.preparar("formularios")
@@ -405,6 +414,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                 res = fc.guardar_respuesta(cur, slug, datos, validos, ip)
             conn.commit()
         background.add_task(_aviso_en_segundo_plano, res["respuesta_id"])
+        background.add_task(_marcas_por_cuit, res["cliente_id"])   # 11/12/2026: sus marcas de INPI a la ficha
         if fc.ENVIAR_PODER_AUTOMATICO and fc.FORMULARIOS[slug]["tipo_persona"] == "fisica":
             return {"ok": True, "poder_enviado": await run_in_threadpool(_enviar_poder, res["respuesta_id"])}
         return {"ok": True}
