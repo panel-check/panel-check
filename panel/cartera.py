@@ -860,6 +860,25 @@ def alta_marca_cartera(cur, cliente_id: int, acta: str, info: dict, usuario: str
         guardar_logo_expediente(cur, acta, info)
 
 
+def adoptar_informes(cur, cliente_id: int) -> list:
+    """Pasa a la ficha del cliente los informes que se hicieron cuando todavía era lead (11/12/2026, CUENTA
+    DIRECTA: el informe se creó antes que el cliente y el trabajo). Un informe sin cliente es suyo si la clave
+    del lead es su CUIT, si el nombre del lead es el suyo, o si el informe nombra un acta de su cartera.
+    Devuelve los ids que pasó."""
+    cur.execute(r"""
+        UPDATE informes_viabilidad i SET cliente_id = c.id
+        FROM clientes c
+        WHERE c.id = %s AND i.cliente_id IS NULL AND i.lead_clave IS NOT NULL AND (
+              (length(regexp_replace(coalesce(c.cuit, ''), '\D', '', 'g')) = 11
+               AND regexp_replace(i.lead_clave, '\D', '', 'g') = regexp_replace(c.cuit, '\D', '', 'g'))
+           OR upper(regexp_replace(btrim(i.lead_clave), '\s+', ' ', 'g')) = upper(regexp_replace(btrim(c.nombre), '\s+', ' ', 'g'))
+           OR upper(regexp_replace(btrim(coalesce(i.lead_nombre, '')), '\s+', ' ', 'g')) = upper(regexp_replace(btrim(c.nombre), '\s+', ' ', 'g'))
+           OR EXISTS (SELECT 1 FROM cartera_marcas m WHERE m.cliente_id = c.id
+                      AND i.datos::text ~ ('(^|[^0-9])' || m.acta || '([^0-9]|$)')))
+        RETURNING i.id""", (cliente_id,))
+    return [(r["id"] if isinstance(r, dict) else r[0]) for r in cur.fetchall()]
+
+
 def sumar_marcas_por_cuit(conexion, cliente_id: int, cuit: str = None, usuario: str = "panel",
                           completar: bool = True, maximo: int = 40) -> dict:
     """Suma a la ficha del cliente las marcas que INPI tiene con su CUIT (11/12/2026, Lion Muñoz completó el
@@ -913,6 +932,7 @@ def sumar_marcas_por_cuit(conexion, cliente_id: int, cuit: str = None, usuario: 
                 sumadas.append(a)
             cur.execute("UPDATE clientes SET cuit = %s WHERE id = %s AND cuit IS NULL "
                         "AND NOT EXISTS (SELECT 1 FROM clientes x WHERE x.cuit = %s)", (cuit, cliente_id, cuit))
+            adoptar_informes(cur, cliente_id)   # los informes que se le hicieron como lead
         conn.commit()
     if completar:
         for a in sumadas:
