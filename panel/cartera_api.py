@@ -628,6 +628,15 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
                 cliente = cur.fetchone()
                 if not cliente:
                     raise HTTPException(status_code=404, detail="No existe ese cliente")
+                try:   # 11/12/2026: los informes que se le hicieron como lead pasan solos a su ficha
+                    cur.execute("SAVEPOINT adoptar")
+                    if cartera.adoptar_informes(cur, cliente_id):
+                        conn.commit()
+                    else:
+                        cur.execute("RELEASE SAVEPOINT adoptar")
+                except Exception as e:
+                    cur.execute("ROLLBACK TO SAVEPOINT adoptar")
+                    print(f"[clientes] informes del lead: {e}")
                 cur.execute(
                     "SELECT cm.*, (SELECT COUNT(*) FROM vigilancia_alertas a WHERE a.acta_cliente = cm.acta "
                     "AND a.estado IN ('nueva','monitorear','oponer')) AS alertas_abiertas, "

@@ -1164,6 +1164,16 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                 "SELECT id, fecha, texto, usuario, creado_en FROM trabajos_bitacora "
                 "WHERE trabajo_id = %s ORDER BY fecha DESC, id DESC", (tid,))
             bitacora = cur.fetchall()
+            try:   # 11/12/2026: los informes que se le hicieron como lead pasan solos al cliente
+                import cartera
+                cur.execute("SAVEPOINT adoptar")
+                if cartera.adoptar_informes(cur, t["cliente_id"]):
+                    conn.commit()
+                else:
+                    cur.execute("RELEASE SAVEPOINT adoptar")
+            except Exception as e:
+                cur.execute("ROLLBACK TO SAVEPOINT adoptar")
+                print(f"[seguimientos] informes del lead: {e}")
             cur.execute(
                 "SELECT id, tipo, marca, generado_en, generado_por FROM informes_viabilidad "
                 "WHERE cliente_id = %s AND archivado_en IS NULL ORDER BY generado_en DESC LIMIT 50", (t["cliente_id"],))
