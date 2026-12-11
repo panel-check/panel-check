@@ -860,6 +860,74 @@ def alta_marca_cartera(cur, cliente_id: int, acta: str, info: dict, usuario: str
         guardar_logo_expediente(cur, acta, info)
 
 
+def sumar_marcas_por_cuit(conexion, cliente_id: int, cuit: str = None, usuario: str = "panel",
+                          completar: bool = True, maximo: int = 40) -> dict:
+    """Suma a la ficha del cliente las marcas que INPI tiene con su CUIT (11/12/2026, Lion Muñoz completó el
+    formulario y no aparecía CUENTA DIRECTA). Busca en el webservice ConsultaCuitOTitular, carga las actas que no
+    están en la cartera de nadie (con denominación, clase y tipo del webservice, así se ven enseguida) y, si
+    `completar`, consulta cada expediente para completar el resto. Si no se pasa el CUIT, usa el del cliente o
+    el de su último formulario. Devuelve {"cuit", "sumadas": [actas], "en_otro_cliente": [{acta, cliente}]}."""
+    import psycopg2.extras
+    import inpi_lead
+    dig = lambda v: "".join(ch for ch in str(v or "") if ch.isdigit())
+    with conexion() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("SELECT cuit FROM clientes WHERE id = %s", (cliente_id,))
+            c = cur.fetchone()
+            if not c:
+                return {"cuit": None, "sumadas": [], "en_otro_cliente": []}
+            cuit = dig(cuit) or dig(c["cuit"])
+            if len(cuit) != 11:
+                cur.execute("""SELECT datos->>'cuit' AS cuit FROM formularios_respuestas WHERE cliente_id = %s
+                               ORDER BY recibido_en DESC LIMIT 1""", (cliente_id,))
+                f = cur.fetchone()
+                cuit = dig(f and f["cuit"])
+    if len(cuit) != 11:
+        return {"cuit": None, "sumadas": [], "en_otro_cliente": []}
+    filas = inpi_lead.consultar_titular_ws(cuit=cuit)
+    porActa = {}
+    for r in filas:
+        a = dig(r.get("Acta"))
+        if a and a not in porActa:
+            porActa[a] = r
+    sumadas, en_otro = [], []
+    with conexion() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("""SELECT cm.acta, cm.cliente_id, c.nombre FROM cartera_marcas cm
+                           JOIN clientes c ON c.id = cm.cliente_id WHERE cm.acta = ANY(%s)""", (list(porActa),))
+            ya = {r["acta"]: r for r in cur.fetchall()}
+            for a, r in list(porActa.items())[:maximo]:
+                if a in ya:
+                    if ya[a]["cliente_id"] != cliente_id:
+                        en_otro.append({"acta": a, "cliente": ya[a]["nombre"], "cliente_id": ya[a]["cliente_id"]})
+                    continue
+                alta_marca_cartera(cur, cliente_id, a, {"estado_consulta": "pendiente",
+                                                        "error": "sumada por CUIT, falta consultar el expediente"},
+                                   usuario, "cuit")
+                clase = dig(r.get("Clase"))
+                cur.execute("""UPDATE cartera_marcas SET denominacion = COALESCE(denominacion, %s),
+                                   clase = COALESCE(clase, %s), tipo = COALESCE(tipo, %s)
+                               WHERE acta = %s AND cliente_id = %s""",
+                            ((r.get("Denominacion") or "").strip() or None, int(clase) if clase else None,
+                             (r.get("Tipo_Marca") or "").strip() or None, a, cliente_id))
+                sumadas.append(a)
+            cur.execute("UPDATE clientes SET cuit = %s WHERE id = %s AND cuit IS NULL "
+                        "AND NOT EXISTS (SELECT 1 FROM clientes x WHERE x.cuit = %s)", (cuit, cliente_id, cuit))
+        conn.commit()
+    if completar:
+        for a in sumadas:
+            try:
+                info = inpi_lead.consultar_expediente(a)
+                if info.get("estado_consulta") == "ok":
+                    with conexion() as conn:
+                        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                            alta_marca_cartera(cur, cliente_id, a, info, usuario, "cuit")
+                        conn.commit()
+            except Exception as e:
+                print(f"[cartera] completar {a}: {e}")
+    return {"cuit": cuit, "sumadas": sumadas, "en_otro_cliente": en_otro}
+
+
 def alta_marca_desde_fila(cur, cliente_id: int, fila: dict, usuario: str, origen_carga: str):
     """Suma a la cartera una marca que ya tenemos cargada (tabla `marcas` o
     `solicitudes_escaneadas`), sin consultar INPI. Queda con consultado_en NULL:

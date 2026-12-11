@@ -578,6 +578,16 @@ async function abrirCliente(id) {
   try {
     d = await api(`/api/clientes/${id}`);
   } catch (e) { cont.innerHTML = `<p class="crm-error">No se pudo cargar el cliente (${esc(e.message)}).</p>`; return; }
+  // 11/12/2026: un cliente sin marcas pero con CUIT (propio o de su formulario): se suman solas las de INPI.
+  est.cuitBuscado = est.cuitBuscado || new Set();
+  if (!d.marcas.length && !est.cuitBuscado.has(id) && cuitParaBuscar(d.cliente, d)) {
+    est.cuitBuscado.add(id);
+    cont.innerHTML = '<p class="crm-cargando">Buscando sus marcas en INPI con su CUIT…</p>';
+    try {
+      const r = await api(`/api/clientes/${id}/sumar-por-cuit`, { method: "POST" });
+      if (r.sumadas?.length) { d = await api(`/api/clientes/${id}`); mostrarAviso?.(`Se sumaron ${r.sumadas.length} marca(s) de INPI con su CUIT.`); }
+    } catch (_) { /* sigue igual */ }
+  }
   est.origenes = d.origenes; est.estadosAlerta = d.estados_alerta; est.referidos = d.referidos || [];
   if (d.tipos_persona) est.tiposPersona = d.tipos_persona;
   const c = d.cliente;

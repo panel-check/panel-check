@@ -16,7 +16,7 @@ import re
 from typing import List, Optional
 
 import psycopg2.extras
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 import cartera
@@ -772,6 +772,27 @@ def crear_router(verificar_login, conexion, crm) -> APIRouter:
         if len(cuit) == 11:
             cur.execute("UPDATE clientes SET cuit = %s WHERE id = %s AND cuit IS NULL "
                         "AND NOT EXISTS (SELECT 1 FROM clientes x WHERE x.cuit = %s)", (cuit, cliente_id, cuit))
+
+    @router.post("/api/clientes/{cliente_id}/sumar-por-cuit")
+    def sumar_por_cuit(cliente_id: int, background: BackgroundTasks, usuario: str = Depends(verificar_login)):
+        """Suma de una las marcas de INPI con el CUIT del cliente (o el de su formulario) que no están en la
+        cartera de nadie. Quedan con nombre y clase al toque; el resto del expediente se completa por detrás."""
+        r = cartera.sumar_marcas_por_cuit(nueva_conexion, cliente_id, usuario=usuario, completar=False)
+        if r["sumadas"]:
+            background.add_task(_completar_actas, cliente_id, r["sumadas"], usuario)
+        return r
+
+    def _completar_actas(cliente_id, actas, usuario):
+        for a in actas:
+            try:
+                info = inpi_lead.consultar_expediente(a)
+                if info.get("estado_consulta") == "ok":
+                    with nueva_conexion() as conn:
+                        with rcur(conn) as cur:
+                            cartera.alta_marca_cartera(cur, cliente_id, a, info, usuario, "cuit")
+                        conn.commit()
+            except Exception as e:
+                print(f"[clientes] completar {a}: {e}")
 
     @router.post("/api/clientes/{cliente_id}/buscar-titular")
     def buscar_titular(cliente_id: int, body: BuscarTitular, _: str = Depends(verificar_login)):

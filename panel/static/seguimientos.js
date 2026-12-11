@@ -1306,8 +1306,18 @@ async function mostrarMarcasCliente() {
   caja.hidden = false;
   caja.innerHTML = '<small class="sg-ayuda-campo">Buscando sus marcas…</small>';
   try {
-    const d = await pedir(`/api/clientes/${id}`);
+    let d = await pedir(`/api/clientes/${id}`);
     if (marcasCli.id !== id) return;
+    if (!(d.marcas || []).length) {   // 11/12/2026: sin marcas → se buscan en INPI con su CUIT y se suman a la ficha
+      caja.innerHTML = '<small class="sg-ayuda-campo">No tiene marcas en la cartera: buscándolas en INPI con su CUIT…</small>';
+      try {
+        const r = await pedir(`/api/clientes/${id}/sumar-por-cuit`, { method: "POST" });
+        if (r.sumadas?.length) d = await pedir(`/api/clientes/${id}`);
+        marcasCli.enOtro = r.en_otro_cliente || [];
+        marcasCli.sinCuit = !r.cuit;
+      } catch (_) { /* sigue sin marcas */ }
+      if (marcasCli.id !== id) return;
+    } else { marcasCli.enOtro = []; marcasCli.sinCuit = false; }
     const grupos = new Map();
     for (const m of d.marcas || []) {
       const k = String(m.denominacion || m.acta).trim().toUpperCase();
@@ -1317,7 +1327,7 @@ async function mostrarMarcasCliente() {
       if (m.clase != null && !g.clases.includes(m.clase)) g.clases.push(m.clase);
     }
     marcasCli.grupos = [...grupos.values()];
-    caja.innerHTML = `<small class="sg-ayuda-campo">${marcasCli.grupos.length ? "Sus marcas: tocá una para completar la marca y el acta" : "Este cliente todavía no tiene marcas en la cartera."}</small>
+    caja.innerHTML = `<small class="sg-ayuda-campo">${marcasCli.grupos.length ? "Sus marcas: tocá una para completar la marca y el acta" : (marcasCli.sinCuit ? "Este cliente no tiene marcas en la cartera ni CUIT para buscarlas en INPI." : marcasCli.enOtro?.length ? `Sus marcas de INPI ya están en otro cliente (${esc(marcasCli.enOtro.map((x) => x.cliente).filter((v, i, a) => a.indexOf(v) === i).join(", "))}): puede ser un duplicado.` : "No encontramos marcas en INPI con su CUIT.")}</small>
       <div class="sg-marcas-chips">${marcasCli.grupos.map((g, i) => `<button type="button" class="sg-marca-chip" data-marca-cli="${i}" title="Acta${g.actas.length > 1 ? "s" : ""} ${esc(g.actas.join(", "))}"><b>${esc(g.nombre)}</b> <small>${g.clases.length ? `cl. ${esc(g.clases.join(", "))} · ` : ""}${g.actas.length > 1 ? `${g.actas.length} actas` : `acta ${esc(g.actas[0])}`}</small></button>`).join("")}
         <button type="button" class="sg-marca-chip nueva" data-marca-nueva title="Una marca que todavía no se presentó: queda en blanco para escribirla y se elige Registro de marca">＋ Marca nueva (a registrar)</button></div>`;
   } catch (e) { caja.innerHTML = `<small class="sg-ayuda-campo">No se pudieron traer sus marcas: ${esc(e.message)}</small>`; }
