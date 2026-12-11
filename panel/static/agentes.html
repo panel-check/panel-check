@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mapa de agentes — Kom Marcas Inpi</title>
+<link rel="icon" type="image/png" href="/static/favicon.png" />
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+<link rel="stylesheet" href="/static/comun.css?v=nc1" />
+<link rel="stylesheet" href="/static/agentes.css?v=1" />
+<script src="/static/sesion.js" defer></script>
+<script src="/static/menu.js?v=his1" defer></script>
+</head>
+<body>
+
+<header class="app-header">
+  <a class="marca" href="/" title="Volver al panel de leads"><img class="marca-img" src="/static/logo-smarties-header.png" alt="Smarties Consultora" width="90" height="40" /><span class="marca-nombre">Panel de leads</span></a>
+  <span class="marca-sep">/</span>
+  <h1>Mapa de agentes</h1>
+  <nav class="nav">
+    <a href="/" title="Leads"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h12"/></svg><span class="nav-txt">Leads</span></a>
+    <a href="/seguimientos" title="Seguimientos"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M7 11l2 2 4-4M7 17h10"/></svg><span class="nav-txt">Seguimientos</span></a>
+    <a href="/clientes" title="Clientes"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="8" r="3.5"/><path d="M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15 4.6a3.5 3.5 0 0 1 0 6.8"/></svg><span class="nav-txt">Clientes</span></a>
+    <a href="/calendario" title="Calendario"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="nav-txt">Calendario</span></a>
+    <div class="nav-grupo">
+      <button type="button" class="nav-boton" aria-haspopup="true" aria-expanded="false" title="Más"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg><span class="nav-txt">Más</span><svg class="nav-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div class="nav-sub nav-sub-der" role="menu">
+        <div class="nav-sub-grupo">
+          <button type="button" class="nav-sub-boton" aria-haspopup="true" aria-expanded="false" title="Automatizaciones"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="nav-sub-txt">Automatizaciones</span><svg class="nav-chev nav-chev-lado" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+          <div class="nav-sub-2" role="menu">
+            <a href="/boletines" role="menuitem"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h13a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2z"/><path d="M19 8h1a1 1 0 0 1 1 1v9a2 2 0 0 1-2 2"/><path d="M8 8h7M8 12h7M8 16h4"/></svg><span class="nav-sub-txt">Boletines</span></a>
+            <a href="/crons" role="menuitem"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="nav-sub-txt">Crons</span></a>
+          </div>
+        </div>
+        <a href="/consultas-web" role="menuitem"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="nav-sub-txt">Consultas web</span></a>
+        <a href="/informes" role="menuitem"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span class="nav-sub-txt">Informes</span></a>
+        <a href="/agentes" role="menuitem"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="nav-sub-txt">Mapa de agentes</span></a>
+        <a href="/mails" role="menuitem"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span class="nav-sub-txt">Mails</span></a>
+        <a href="/ayuda" role="menuitem"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/></svg><span class="nav-sub-txt">Ayuda</span></a>
+      </div>
+    </div>
+    <button type="button" class="nav-boton nav-coment" id="link-comentarios" title="Chat" aria-label="Chat" aria-expanded="false"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="nav-badge"></span></button>
+  </nav>
+</header>
+
+<div class="contenido">
+  <div class="ag-cab">
+    <p class="ag-nota">El padrón de <strong>agentes de la propiedad industrial matriculados en INPI</strong>: el mismo listado del
+      <a href="https://portaltramites.inpi.gob.ar/InfoPortal/Agentes" target="_blank" rel="noopener">Mapa de Agentes del portal</a>,
+      pero completo y con buscador. Se guarda en el panel y se actualiza solo una vez por semana.</p>
+    <div class="ag-estado">
+      <span id="ag-actualizado" class="ag-sub">Cargando…</span>
+      <span class="ag-espacio"></span>
+      <a class="btn-sec" id="ag-csv" href="/api/agentes/csv">⬇ Descargar CSV</a>
+      <button type="button" class="btn-sec" id="ag-actualizar">↻ Actualizar desde INPI</button>
+    </div>
+  </div>
+
+  <form class="ag-form" id="ag-form" autocomplete="off">
+    <div class="ag-grid">
+      <label class="ag-ancho">Buscar
+        <input type="search" name="q" id="f-q" placeholder="Nombre, mail, teléfono, domicilio o localidad" />
+      </label>
+      <label>Matrícula / N° de agente
+        <input type="search" name="matricula" id="f-matricula" inputmode="numeric" placeholder="Ej.: 2033 o A-2033" />
+      </label>
+      <label>Provincia
+        <select name="provincia" id="f-provincia"><option value="">Todas</option></select>
+      </label>
+      <label>Orden
+        <select name="orden" id="f-orden">
+          <option value="nombre">Nombre</option>
+          <option value="numero">N° de agente</option>
+          <option value="provincia">Provincia y localidad</option>
+          <option value="localidad">Localidad</option>
+        </select>
+      </label>
+    </div>
+    <div class="ag-acciones">
+      <label class="ag-check"><input type="checkbox" name="bajas" id="f-bajas" /> Incluir los que ya no figuran en INPI</label>
+      <span class="ag-espacio"></span>
+      <button type="button" class="btn-sec" id="ag-limpiar">Limpiar</button>
+      <button type="submit" class="btn-prim">Buscar</button>
+    </div>
+  </form>
+
+  <div class="ag-mapa" id="ag-mapa" aria-label="Agentes por provincia"></div>
+
+  <div class="ag-resumen" id="ag-resumen"></div>
+  <div class="ag-tabla-caja">
+    <table class="ag-tabla">
+      <thead><tr>
+        <th>N° agente</th><th>Matrícula</th><th>Nombre</th><th>Correo electrónico</th><th>Teléfono</th>
+        <th>Domicilio</th><th>Localidad</th><th>Provincia</th>
+      </tr></thead>
+      <tbody id="ag-filas"><tr><td colspan="8" class="ag-sub">Cargando…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="ag-pagina" id="ag-pagina"></div>
+</div>
+
+<div class="ag-modal" id="ag-modal" hidden>
+  <div class="ag-modal-fondo" data-cerrar></div>
+  <div class="ag-modal-caja" role="dialog" aria-modal="true" aria-labelledby="ag-modal-titulo">
+    <button type="button" class="ag-modal-x" data-cerrar aria-label="Cerrar">×</button>
+    <div id="ag-modal-contenido"></div>
+  </div>
+</div>
+
+<script src="/static/comun.js?v=nc1"></script>
+<script src="/static/agentes.js?v=1"></script>
+</body>
+</html>

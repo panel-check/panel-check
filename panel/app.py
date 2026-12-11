@@ -91,6 +91,8 @@ import informes_viabilidad
 import verificador_api
 import presentacion_api
 import buscador_inpi_api
+import agentes_inpi
+import agentes_inpi_api
 import verificador_core
 import mails_api
 import mails_core
@@ -366,6 +368,11 @@ def migrar_columnas_panel():
         programador.iniciar(conexion)
     except Exception as e:
         print(f"[startup] el programador de procesos no arrancó (no bloqueante): {e}")
+    # Mapa de agentes: padrón de agentes de INPI (al arrancar si está vacío, después una vez por semana de noche).
+    try:
+        agentes_inpi.iniciar(conexion)
+    except Exception as e:
+        print(f"[startup] la actualización del mapa de agentes no arrancó (no bloqueante): {e}")
     # Cola de mails a prospectos: lo que chocó con el cupo diario de Resend sale solo después de las 21:00
     # (reinicio del cupo). Ver panel/mails_cola.py.
     try:
@@ -4387,6 +4394,11 @@ def pagina_buscador_inpi(_: str = Depends(verificar_pagina)):
     return FileResponse(os.path.join(os.path.dirname(__file__), "static", "buscador_inpi.html"))
 
 
+@app.get("/agentes")
+def pagina_agentes(_: str = Depends(verificar_pagina)):
+    return FileResponse(os.path.join(os.path.dirname(__file__), "static", "agentes.html"))
+
+
 @app.get("/comentarios")
 def pagina_comentarios(_: str = Depends(verificar_pagina)):
     return FileResponse(os.path.join(os.path.dirname(__file__), "static", "comentarios.html"))
@@ -4501,6 +4513,7 @@ app.include_router(notificaciones_inpi_api.crear_router(verificar_login, conexio
 app.include_router(plantillas_api.crear_router(verificar_login, conexion))      # Procesos y plantillas de mails
 app.include_router(trabajos_api.crear_router(verificar_login, conexion))        # Seguimientos: trabajos puntuales de los clientes
 app.include_router(buscador_inpi_api.crear_router(verificar_login, conexion))
+app.include_router(agentes_inpi_api.crear_router(verificar_login, conexion))    # Mapa de agentes (padrón de INPI)
 app.include_router(accesos_api.crear_router(verificar_login, conexion, CLAVES_ACCESO_RAPIDO, _contar_consulta))
 
 # Pestaña "Mails": cuenta de Resend, remitente, reply-to y plantillas de cada mail.
