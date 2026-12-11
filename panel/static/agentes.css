@@ -41,7 +41,13 @@
 
 .ag-resumen { font-size: 12px; color: var(--gris); margin: 0 0 8px; min-height: 16px; }
 .ag-tabla-caja { background: white; border: 1px solid var(--borde); border-radius: 10px; overflow-x: auto; }
-table.ag-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+/* 4 columnas que entran a lo ancho sin deslizar: lo largo (mail, domicilio) se corta en renglones. */
+table.ag-tabla { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+table.ag-tabla .ag-c-num { width: 96px; }
+table.ag-tabla th:nth-child(2) { width: 26%; }
+table.ag-tabla th:nth-child(3) { width: 32%; }
+table.ag-tabla td { overflow-wrap: anywhere; line-height: 1.45; }
+table.ag-tabla td .ag-sub { margin-top: 2px; }
 table.ag-tabla th { background: #fafbfc; color: var(--gris); font-size: 11px; font-weight: 600; text-transform: uppercase; text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
 table.ag-tabla td { padding: 9px 12px; border-bottom: 1px solid var(--borde); vertical-align: top; }
 table.ag-tabla tr:last-child td { border-bottom: none; }
@@ -82,7 +88,8 @@ tr.ag-baja td { color: var(--gris); }
   .ag-grid { grid-template-columns: 1fr; }
   .ag-tabla-caja { background: none; border: none; overflow: visible; }
   table.ag-tabla thead { display: none; }
-  table.ag-tabla, table.ag-tabla tbody, table.ag-tabla tr, table.ag-tabla td { display: block; width: 100%; }
+  table.ag-tabla { table-layout: auto; }
+  table.ag-tabla, table.ag-tabla tbody, table.ag-tabla tr, table.ag-tabla td, table.ag-tabla .ag-c-num { display: block; width: 100%; }
   table.ag-tabla tr { background: white; border: 1px solid var(--borde); border-radius: 10px; margin-bottom: 10px; padding: 8px 0; }
   table.ag-tabla td { border: none; padding: 3px 14px; display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
   table.ag-tabla td::before { content: attr(data-label); color: var(--gris); font-size: 11px; font-weight: 600; text-transform: uppercase; }

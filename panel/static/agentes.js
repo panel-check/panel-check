@@ -85,12 +85,12 @@ async function buscar(offset = 0) {
   est.filtros = f; est.offset = offset;
   guardarEnUrl(f);
   $("ag-csv").href = "/api/agentes/csv?" + query(f);
-  $("ag-filas").innerHTML = '<tr><td colspan="8" class="ag-sub">Buscando…</td></tr>';
+  $("ag-filas").innerHTML = '<tr><td colspan="4" class="ag-sub">Buscando…</td></tr>';
   let d;
   try {
     d = await pedir("/api/agentes?" + query(f, { limit: est.limit, offset }));
   } catch (e) {
-    $("ag-filas").innerHTML = `<tr><td colspan="8" class="ag-error">${esc(e.message)}</td></tr>`;
+    $("ag-filas").innerHTML = `<tr><td colspan="4" class="ag-error">${esc(e.message)}</td></tr>`;
     return;
   }
   pintarEstado(d);
@@ -130,20 +130,18 @@ function pintarMapa(provs, actual) {
 
 function pintarFilas(filas) {
   if (!filas.length) {
-    $("ag-filas").innerHTML = '<tr><td colspan="8" class="ag-sub">No se encontraron agentes con esos filtros.</td></tr>';
+    $("ag-filas").innerHTML = '<tr><td colspan="4" class="ag-sub">No se encontraron agentes con esos filtros.</td></tr>';
     return;
   }
   $("ag-filas").innerHTML = filas.map(a => {
     const tel = telHref(a.telefono);
+    const prov = a.provincia_id === 1 ? "CABA" : a.provincia;
+    const lugar = [capitalizar(a.localidad), prov].filter(Boolean).join(" · ");
     return `<tr data-agente="${a.numero_agente}" class="${a.vigente ? "" : "ag-baja"}" tabindex="0">
-      <td data-label="N° agente"><strong>${esc(a.numero_agente)}</strong></td>
-      <td data-label="Matrícula">${esc(a.matricula)}</td>
+      <td data-label="Agente" class="ag-c-num"><strong>${esc(a.numero_agente)}</strong>${String(a.matricula) !== String(a.numero_agente) ? `<div class="ag-sub">Mat. ${esc(a.matricula)}</div>` : ""}</td>
       <td data-label="Nombre" class="ag-nombre">${esc(capitalizar(a.nombre))}${a.vigente ? "" : ' <span class="ag-tag">Ya no figura</span>'}</td>
-      <td data-label="Correo">${a.correo ? `<a href="mailto:${esc(a.correo)}">${esc(a.correo)}</a>` : "—"}</td>
-      <td data-label="Teléfono">${a.telefono ? (tel ? `<a href="${esc(tel)}">${esc(a.telefono)}</a>` : esc(a.telefono)) : "—"}</td>
-      <td data-label="Domicilio">${esc(capitalizar(a.domicilio)) || "—"}</td>
-      <td data-label="Localidad">${esc(capitalizar(a.localidad)) || "—"}</td>
-      <td data-label="Provincia">${esc(a.provincia)}</td>
+      <td data-label="Contacto">${a.correo ? `<div><a href="mailto:${esc(a.correo)}">${esc(a.correo)}</a></div>` : ""}${a.telefono ? `<div>${tel ? `<a href="${esc(tel)}">${esc(a.telefono)}</a>` : esc(a.telefono)}</div>` : ""}${!a.correo && !a.telefono ? "—" : ""}</td>
+      <td data-label="Domicilio">${esc(capitalizar(a.domicilio)) || "—"}${lugar ? `<div class="ag-sub">${esc(lugar)}</div>` : ""}</td>
     </tr>`;
   }).join("");
 }
