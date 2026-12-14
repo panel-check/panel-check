@@ -1190,6 +1190,8 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                         "id": f["id"], "recibido_en": f["recibido_en"], "tipo_persona": f.get("tipo_persona"),
                         "estado": f.get("estado"), "marca": d.get("marca_nombre") or d.get("empresa_nombre"),
                         "nombre": d.get("nombre"), "otro_cliente_id": f.get("otro_cliente_id"),
+                        # 14/12/2026: lo que hace la marca, clave para los informes
+                        "descripcion": (d.get("marca_descripcion") or d.get("actividad_descripcion") or "").strip() or None,
                         "otro_cliente_nombre": f.get("otro_cliente_nombre"),
                         "archivos": [{"id": a["id"], "nombre": a["nombre"]} for a in (f.get("archivos") or [])]})
                 cur.execute("RELEASE SAVEPOINT forms")

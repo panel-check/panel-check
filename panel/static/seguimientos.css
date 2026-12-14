@@ -525,3 +525,8 @@
 .sg-ver-opo { margin: -2px 0 10px; }
 
 #modal-oposicion { z-index: 1200; }   /* el popup de oposición / vista va encima de la ficha del trabajo (14/12/2026) */
+
+/* Descripción de la actividad (14/12/2026) */
+.sg-forms-acc { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#modal-oposicion .sg-desc-tit { color: var(--texto, #1f2430); }
+#modal-oposicion .sg-desc-texto { white-space: pre-wrap; font-size: 14.5px; line-height: 1.55; margin-top: 10px; }

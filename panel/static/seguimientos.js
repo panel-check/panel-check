@@ -888,8 +888,22 @@ function bloqueFormularios(d) {
       <div><b>Recibido el ${fecha(String(f.recibido_en).slice(0, 10))}</b>${f.tipo_persona ? ` · ${esc(tipo[f.tipo_persona] || f.tipo_persona)}` : ""}${f.marca ? ` · ${esc(f.marca)}` : ""}${f.estado === "nueva" ? ' <span class="sg-chip-nuevo">sin revisar</span>' : ""}
         ${f.archivos.length ? `<br><small>📎 ${f.archivos.map((a) => `<a href="/api/formularios/archivos/${a.id}?ver=1" target="_blank" rel="noopener">${esc(a.nombre)}</a>`).join(" · ")}</small>` : ""}
         ${f.otro_cliente_id ? `<br><small class="sg-forms-otro">⚠ Llegó vinculado a otro cliente (${esc(f.otro_cliente_nombre || "#" + f.otro_cliente_id)}), con el mismo CUIT o mail: puede ser un duplicado. <a href="/clientes?cliente=${f.otro_cliente_id}&ctab=datos" target="_blank" rel="noopener">Abrirlo</a></small>` : ""}</div>
-      <span class="acc"><a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.otro_cliente_id || t.cliente_id}&ctab=formularios" target="_blank" rel="noopener" title="Ver todas las respuestas en la ficha del cliente">Ver respuestas</a></span></li>`).join("")}</ul></section>`;
+      <span class="acc sg-forms-acc"><a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.otro_cliente_id || t.cliente_id}&ctab=formularios" target="_blank" rel="noopener" title="Ver todas las respuestas en la ficha del cliente">Ver respuestas</a>
+        ${f.descripcion ? `<button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-ver-descripcion="${f.id}" title="Lo que contó el cliente sobre los productos o servicios de la marca, para copiarlo en el informe">📝 Ver descripción de la actividad</button>` : ""}</span></li>`).join("")}</ul></section>`;
 }
+
+// Descripción de la actividad del formulario (14/12/2026): popup con el texto y el botón de copiar.
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-ver-descripcion]");
+  if (!b || !sg.ficha) return;
+  const f = (sg.ficha.formularios || []).find((x) => String(x.id) === b.dataset.verDescripcion);
+  if (!f || typeof _asegurarModalOposicion !== "function") return;
+  _asegurarModalOposicion();
+  $("modal-oposicion-contenido").innerHTML = `<h3 class="sg-desc-tit">📝 Descripción de la actividad${f.marca ? ` · ${esc(f.marca)}` : ""}</h3>
+    <p class="mo-doc">Lo que escribió el cliente en el formulario del ${fecha(String(f.recibido_en).slice(0, 10))}: los servicios y/o productos que brinda su marca.</p>
+    <div class="sg-desc-texto">${esc(f.descripcion)}</div>`;
+  $("modal-oposicion").classList.add("abierto");
+});
 
 function bloqueDocumentos(d) {
   const t = d.trabajo, docs = d.documentos || [], tipos = d.tipos_documento || {};
