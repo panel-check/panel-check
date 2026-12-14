@@ -1950,6 +1950,7 @@ function abrirCajaInforme(clienteId, tipo) {
 }
 
 function htmlRespuesta(f, { enFicha = false } = {}) {
+  window._formsDescripcion = window._formsDescripcion || {}; window._formsDescripcion[f.id] = f;
   // 01/12/2026: un formulario con el mismo CUIT o mail que quedó vinculado a otro cliente (posible duplicado)
   const otro = enFicha && f.otro_cliente_id ? `<p class="cl-res-forms-otro">⚠ Este formulario quedó vinculado a otro cliente (<a href="/clientes?cliente=${f.otro_cliente_id}&ctab=datos">${esc(f.otro_cliente_nombre || "#" + f.otro_cliente_id)}</a>) que tiene el mismo CUIT o mail: puede ser un duplicado. Si es el mismo, usá «🔗 Unir otro cliente a este» para pasar todo a un solo cliente.</p>` : "";
   const archivos = f.archivos.length ? `<div class="fm-archivos">${f.archivos.map(a => `
@@ -1986,6 +1987,7 @@ function htmlRespuesta(f, { enFicha = false } = {}) {
       <table class="fm-tabla">${filas}</table>${archivos}</details>
     ${htmlCorrs}${htmlLink}
     <div class="cl-acciones">
+      <button type="button" class="cl-btn mini" data-ver-desc-form="${f.id}" title="Lo que contó el cliente sobre los productos o servicios de su marca, para copiarlo en el informe">📝 Ver descripción de la actividad</button>
       ${lk ? "" : '<button type="button" class="cl-btn mini" data-fm="link" title="Arma un link para mandarle al cliente: abre el formulario con lo que ya completó, para que corrija lo que haga falta.">🔗 Link para corregir datos</button>'}
       ${f.estado === "nueva" ? '<button type="button" class="cl-btn sec mini" data-fm="revisada">✓ Marcar revisada</button>' : f.estado === "revisada" ? '<button type="button" class="cl-btn sec mini" data-fm="nueva">Volver a «nueva»</button>' : ""}
       ${f.estado === "archivada" ? '<button type="button" class="cl-btn sec mini" data-fm="revisada">Desarchivar</button>' : '<button type="button" class="cl-btn sec mini" data-fm="archivada" title="La saca de la lista; se ve en «Ver archivados».">Archivar</button>'}
@@ -2134,3 +2136,22 @@ document.querySelectorAll("#pestanas button").forEach(b => b.addEventListener("c
   // el badge de "Por matrícula" se llena sin entrar a la pestaña
   try { const r = await api("/api/cartera/por-matricula"); $("badge-matricula").textContent = r.grupos.length ? String(r.grupos.length) : ""; } catch (_) {}
 })();
+
+
+// Descripción de la actividad del formulario (14/12/2026): popup con el texto y el botón de copiar (comun.js).
+window._formsDescripcion = window._formsDescripcion || {};
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-ver-desc-form]");
+  if (!b || typeof _asegurarModalOposicion !== "function") return;
+  const f = window._formsDescripcion[b.dataset.verDescForm];
+  if (!f) return;
+  const d = f.datos || {};
+  let texto = String(d.marca_descripcion || d.actividad_descripcion || "").trim();
+  if (!texto) for (const [k, v] of Object.entries(d)) if (/descrip/i.test(k) && typeof v === "string" && v.trim()) { texto = v.trim(); break; }
+  _asegurarModalOposicion();
+  const marca = d.marca_nombre || d.empresa_nombre || "";
+  document.getElementById("modal-oposicion-contenido").innerHTML = `<h3 style="color:inherit">📝 Descripción de la actividad${marca ? ` · ${esc(marca)}` : ""}</h3>
+    <p class="mo-doc">Lo que escribió el cliente en el formulario: los servicios y/o productos que brinda su marca.</p>
+    ${texto ? `<div style="white-space:pre-wrap;font-size:14.5px;line-height:1.55;margin-top:10px">${esc(texto)}</div>` : "<p><i>El cliente dejó vacío este campo en el formulario.</i></p>"}`;
+  document.getElementById("modal-oposicion").classList.add("abierto");
+});

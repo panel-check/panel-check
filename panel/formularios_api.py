@@ -194,6 +194,31 @@ def formularios_de_cliente(cur, cliente_id: int) -> list:
     return filas
 
 
+def descripcion_de(datos: dict):
+    """Lo que el cliente contó de los servicios o productos de su marca (14/12/2026): el campo de la marca, el de
+    la actividad o, en formularios viejos, cualquier campo de descripción. None si no escribió nada."""
+    d = datos or {}
+    for k in ("marca_descripcion", "actividad_descripcion"):
+        if str(d.get(k) or "").strip():
+            return str(d[k]).strip()
+    for k, v in d.items():
+        if "descrip" in str(k).lower() and isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
+
+
+def formularios_de_marca(cur, marca: str, excluir: list) -> list:
+    """Formularios cuya marca (o empresa) se llama igual que el trabajo, aunque hayan quedado en otro cliente."""
+    nombre = " ".join(str(marca or "").upper().split())
+    if not nombre:
+        return []
+    filas = respuestas_de(
+        cur,
+        "upper(regexp_replace(btrim(coalesce(datos->>'marca_nombre', datos->>'empresa_nombre', '')), '\\s+', ' ', 'g')) = %s"
+        " AND NOT (id = ANY(%s))", (nombre, list(excluir) or [0]))
+    return filas
+
+
 def respuestas_de(cur, donde: str, val) -> list:
     """Respuestas con sus archivos (sin el contenido) y las respuestas en orden
     legible. También la usa la ficha del cliente (cartera_api)."""
