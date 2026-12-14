@@ -889,7 +889,7 @@ function bloqueFormularios(d) {
         ${f.archivos.length ? `<br><small>📎 ${f.archivos.map((a) => `<a href="/api/formularios/archivos/${a.id}?ver=1" target="_blank" rel="noopener">${esc(a.nombre)}</a>`).join(" · ")}</small>` : ""}
         ${f.otro_cliente_id ? `<br><small class="sg-forms-otro">⚠ Llegó vinculado a otro cliente (${esc(f.otro_cliente_nombre || "#" + f.otro_cliente_id)}), con el mismo CUIT o mail: puede ser un duplicado. <a href="/clientes?cliente=${f.otro_cliente_id}&ctab=datos" target="_blank" rel="noopener">Abrirlo</a></small>` : ""}</div>
       <span class="acc sg-forms-acc"><a class="sg-btn sg-btn-suave sg-btn-mini" href="/clientes?cliente=${f.otro_cliente_id || t.cliente_id}&ctab=formularios" target="_blank" rel="noopener" title="Ver todas las respuestas en la ficha del cliente">Ver respuestas</a>
-        ${f.descripcion ? `<button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-ver-descripcion="${f.id}" title="Lo que contó el cliente sobre los productos o servicios de la marca, para copiarlo en el informe">📝 Ver descripción de la actividad</button>` : ""}</span></li>`).join("")}</ul></section>`;
+        <button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-ver-descripcion="${f.id}" title="Lo que contó el cliente sobre los productos o servicios de la marca, para copiarlo en el informe">📝 Ver descripción de la actividad</button></span></li>`).join("")}</ul></section>`;
 }
 
 // Descripción de la actividad del formulario (14/12/2026): popup con el texto y el botón de copiar.
@@ -901,7 +901,7 @@ document.addEventListener("click", (ev) => {
   _asegurarModalOposicion();
   $("modal-oposicion-contenido").innerHTML = `<h3 class="sg-desc-tit">📝 Descripción de la actividad${f.marca ? ` · ${esc(f.marca)}` : ""}</h3>
     <p class="mo-doc">Lo que escribió el cliente en el formulario del ${fecha(String(f.recibido_en).slice(0, 10))}: los servicios y/o productos que brinda su marca.</p>
-    <div class="sg-desc-texto">${esc(f.descripcion)}</div>`;
+    ${f.descripcion ? `<div class="sg-desc-texto">${esc(f.descripcion)}</div>` : '<p class="sg-desc-texto"><i>El cliente dejó vacío este campo en el formulario.</i></p>'}`;
   $("modal-oposicion").classList.add("abierto");
 });
 

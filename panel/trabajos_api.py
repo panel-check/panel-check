@@ -1184,14 +1184,19 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             try:
                 import formularios_api
                 cur.execute("SAVEPOINT forms")
-                for f in formularios_api.formularios_de_cliente(cur, t["cliente_id"]):
+                propios = formularios_api.formularios_de_cliente(cur, t["cliente_id"])
+                # 14/12/2026: también el formulario de esta marca aunque haya quedado en otro cliente
+                propios += [dict(f, otro_cliente_id=f.get("cliente_id")) for f in
+                            formularios_api.formularios_de_marca(cur, t.get("marca"), [x["id"] for x in propios])
+                            if f.get("cliente_id") != t["cliente_id"]]
+                for f in propios:
                     d = f.get("datos") or {}
                     formularios.append({
                         "id": f["id"], "recibido_en": f["recibido_en"], "tipo_persona": f.get("tipo_persona"),
                         "estado": f.get("estado"), "marca": d.get("marca_nombre") or d.get("empresa_nombre"),
                         "nombre": d.get("nombre"), "otro_cliente_id": f.get("otro_cliente_id"),
                         # 14/12/2026: lo que hace la marca, clave para los informes
-                        "descripcion": (d.get("marca_descripcion") or d.get("actividad_descripcion") or "").strip() or None,
+                        "descripcion": formularios_api.descripcion_de(d),
                         "otro_cliente_nombre": f.get("otro_cliente_nombre"),
                         "archivos": [{"id": a["id"], "nombre": a["nombre"]} for a in (f.get("archivos") or [])]})
                 cur.execute("RELEASE SAVEPOINT forms")
