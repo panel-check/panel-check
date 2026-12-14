@@ -2796,6 +2796,19 @@ def reintentar_email(acta: str, _: str = Depends(verificar_login)):
     return {"acta": acta, **info, "lead_score": nuevo_score}
 
 
+@app.get("/api/marcas/por-actas")
+def marcas_por_actas(actas: str = Query(...), _: str = Depends(verificar_login)):
+    """Las filas de `marcas` (con el detalle de la oposición o de la vista) de esas actas, para abrir el popup de
+    «Ver oposición» / «Ver vista» desde la ficha de un trabajo de Seguimientos (14/12/2026)."""
+    lista = [a for a in re.findall(r"\d{5,8}", actas)][:50]
+    if not lista:
+        return {"rows": []}
+    with conexion() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(f"SELECT {COLUMNAS_MARCA} FROM marcas WHERE acta = ANY(%s)", (lista,))
+            return {"rows": cur.fetchall()}
+
+
 @app.get("/api/marcas/buscar-marca")
 def buscar_marca(
     denominacion: str = Query(..., min_length=2),
