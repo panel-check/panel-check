@@ -111,7 +111,7 @@ def crear_tablas(cur):
         CREATE TABLE IF NOT EXISTS informes_viabilidad (
             id            SERIAL PRIMARY KEY,
             cliente_id    INTEGER REFERENCES clientes(id) ON DELETE CASCADE,
-            tipo          TEXT NOT NULL CHECK (tipo IN ('cliente', 'interno', 'oposicion', 'vista')),
+            tipo          TEXT NOT NULL CHECK (tipo IN ('cliente', 'interno', 'oposicion', 'vista', 'oposicion_avanzado', 'vista_avanzado')),
             marca         TEXT,
             datos         JSONB NOT NULL,
             generado_por  TEXT,
@@ -134,14 +134,15 @@ def crear_tablas(cur):
                     (codigo_compartir(), f["id"] if isinstance(f, dict) else f[0]))
     # Tercer tipo: 'oposicion' (Informe Oposición IA de la skill revisador-de-oposiciones, informes_oposicion.py).
     # Cuarto tipo (12/11/2026): 'vista' (Informe Vista IA de la skill respondervistas, informes_vista.py).
+    # 14/12/2026: 'oposicion_avanzado' y 'vista_avanzado' (informes avanzados con Word, informes_avanzado.py).
     cur.execute("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint "
                 "WHERE conrelid = 'informes_viabilidad'::regclass AND conname = 'informes_viabilidad_tipo_check'")
     f = cur.fetchone()
     definicion = (f["d"] if isinstance(f, dict) else f[0]) if f else ""
-    if "oposicion" not in definicion or "vista" not in definicion:
+    if "vista_avanzado" not in definicion:
         cur.execute("ALTER TABLE informes_viabilidad DROP CONSTRAINT IF EXISTS informes_viabilidad_tipo_check")
         cur.execute("ALTER TABLE informes_viabilidad ADD CONSTRAINT informes_viabilidad_tipo_check "
-                    "CHECK (tipo IN ('cliente', 'interno', 'oposicion', 'vista'))")
+                    "CHECK (tipo IN ('cliente', 'interno', 'oposicion', 'vista', 'oposicion_avanzado', 'vista_avanzado'))")
     # Archivar (12/11/2026, Más → Informes): sale de la lista y se ve con el filtro «Archivados».
     cur.execute("ALTER TABLE informes_viabilidad ADD COLUMN IF NOT EXISTS archivado_en TIMESTAMPTZ")
     cur.execute("ALTER TABLE informes_viabilidad ADD COLUMN IF NOT EXISTS archivado_por TEXT")

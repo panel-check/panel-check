@@ -1,0 +1,324 @@
+"""
+Informes avanzados de oposición y de vista: los que se entregan cuando el cliente ya pagó el informe
+y completó el formulario del negocio. Los arman las skills «revisador-de-oposiciones-avanzado» y
+«respondervistas-avanzado», que los guardan solas en el panel (POST /api/informes/cargar).
+
+A diferencia de los Informes Oposición IA y Vista IA (análisis interno), estos son el documento para el
+cliente, con el formato del informe de Pame (caso CAFE SALVA, 14/12/2026): el panel los muestra como
+página y desde ahí se baja el Word (GET /api/informes/{id}/word), editable, con el encabezado y el pie de
+Smarties. Se guardan en informes_viabilidad con tipo 'oposicion_avanzado' o 'vista_avanzado'.
+
+Esquema (versión 1). Todos los textos en español; las fechas como «DD/MM/AAAA».
+{
+  "tipo": "informe_oposicion_avanzado",        # o "informe_vista_avanzado"
+  "version": 1,
+  "marca": "CAFE SALVA",                       # obligatorio
+  "titulo": "INFORME DE OPOSICIÓN MARCARIA",   # opcional (por defecto según el tipo)
+  "fecha_informe": "14/12/2026",
+  "cliente": "Salvador Carlos Luquez",
+  "resumen_panel": {                           # lo que se ve en las listas sin abrir el informe
+    "actas": ["4801567"], "oponentes": ["SANCHEZ ARANGUREN, ENDER ARGENIS"],   # oposición
+    "articulos": ["art. 2 inc. a Ley 22.362"],                                # vista
+    "chances": "bajas", "vencimiento": "25/02/2027", "camino": "..."
+  },
+  "secciones": [                               # obligatorio: se numeran solas (1. DATOS GENERALES …)
+    {"titulo": "DATOS GENERALES", "bloques": [
+      {"dato": "Solicitud de marca", "valor": "CAFE SALVA"},         # «Solicitud de marca: CAFE SALVA»
+      "Párrafo con **negrita** entre dobles asteriscos.",
+      {"subtitulo": "Factores de riesgo"},
+      {"vinietas": ["**Proximidad gráfica y fonética:** …", "…"]},
+      {"numerada": ["**Negociación (3 meses):** …", "…"]},
+      {"tabla": {"columnas": ["Acta", "Marca", "Clase", "Presentada", "Situación"],
+                 "filas": [["4800389", "CAFE SALVA", "30 (productos: café)", "02/10/2026", "Concedida"]],
+                 "primera_columna_negrita": false}},
+      {"aclaracion": "el registro marcario confiere protección en todo el territorio nacional …"}
+    ]}
+  ],
+  "notas_pame": ["..."],                       # solo en el panel: no van al Word
+  "firma": {"nombre": "...", "lineas": ["..."]}  # opcional: el informe de Pame no lleva firma
+}
+Los textos pendientes van como «[completar …]» o «[verificar …]»: el panel los cuenta y el Word los resalta.
+"""
+
+import datetime as _dt
+import io
+import os
+import re
+
+TIPOS_JSON = {"informe_oposicion_avanzado": "oposicion_avanzado", "informe_vista_avanzado": "vista_avanzado"}
+TITULO = {"oposicion_avanzado": "INFORME DE OPOSICIÓN MARCARIA", "vista_avanzado": "INFORME DE VISTA MARCARIA"}
+NOMBRE = {"oposicion_avanzado": "Informe de oposición avanzado", "vista_avanzado": "Informe de vista avanzado"}
+NIVELES = ["muy bajas", "bajas", "bajas a medias", "medias", "medias a altas", "altas", "muy altas"]
+PENDIENTE = re.compile(r"\[(?:completar|verificar)[^\]]*\]", re.I)
+PLANTILLA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recursos", "plantilla-informe-avanzado.docx")
+
+
+class AvanzadoInvalido(ValueError):
+    pass
+
+
+def _txt(v, largo=400) -> str:
+    if v is None:
+        return ""
+    return " ".join(str(v).replace("\r", "").split())[:largo]
+
+
+def tipo_de(d: dict) -> str:
+    """'oposicion_avanzado', 'vista_avanzado' o '' si el JSON no es de un informe avanzado."""
+    return TIPOS_JSON.get(d.get("tipo") or "", "")
+
+
+def es_avanzado(d: dict) -> bool:
+    return bool(tipo_de(d))
+
+
+def marca(d: dict) -> str:
+    return _txt(d.get("marca"), 200)
+
+
+def nivel_chances(v) -> str:
+    t = _txt(v, 60).lower().replace("_", " ").replace("-", " ")
+    t = re.sub(r"\bmedia\b", "medias", re.sub(r"\balta\b", "altas", re.sub(r"\bbaja\b", "bajas", t)))
+    t = " ".join(t.split())
+    return t if t in NIVELES else ""
+
+
+BLOQUES = ("dato", "subtitulo", "vinietas", "numerada", "tabla", "aclaracion", "texto")
+
+
+def _control_bloque(b, donde: str):
+    if isinstance(b, str):
+        return
+    if not isinstance(b, dict) or not any(k in b for k in BLOQUES):
+        raise AvanzadoInvalido(f"{donde}: bloque no reconocido (se espera un texto o uno de: {', '.join(BLOQUES)}).")
+    for k in ("vinietas", "numerada"):
+        if k in b and (not isinstance(b[k], list) or not all(isinstance(x, str) for x in b[k])):
+            raise AvanzadoInvalido(f"{donde}: «{k}» tiene que ser una lista de textos.")
+    if "tabla" in b:
+        t = b["tabla"]
+        if isinstance(t, list):  # también se acepta [[encabezado], [fila], …]
+            if not t or not all(isinstance(f, list) for f in t):
+                raise AvanzadoInvalido(f"{donde}: la tabla está vacía o mal armada.")
+            b["tabla"] = t = {"columnas": t[0], "filas": t[1:]}
+        if not isinstance(t, dict) or not isinstance(t.get("columnas"), list) or not t["columnas"]:
+            raise AvanzadoInvalido(f"{donde}: a la tabla le faltan las «columnas».")
+        filas = t.get("filas") or []
+        if not isinstance(filas, list) or any(not isinstance(f, list) or len(f) != len(t["columnas"]) for f in filas):
+            raise AvanzadoInvalido(f"{donde}: cada fila de la tabla tiene que tener {len(t['columnas'])} celdas, como las columnas.")
+
+
+def normalizar(d: dict) -> dict:
+    """Controla lo mínimo para listarlo, verlo y armar el Word. Devuelve el mismo dict."""
+    t = tipo_de(d)
+    if not t:
+        raise AvanzadoInvalido("No es un informe avanzado (se espera «tipo»: «informe_oposicion_avanzado» o «informe_vista_avanzado»).")
+    if not marca(d):
+        raise AvanzadoInvalido("Falta la «marca».")
+    secs = d.get("secciones")
+    if not isinstance(secs, list) or not secs:
+        raise AvanzadoInvalido("Falta la lista «secciones».")
+    for i, s in enumerate(secs, 1):
+        if not isinstance(s, dict) or not _txt(s.get("titulo")):
+            raise AvanzadoInvalido(f"La sección {i} no tiene «titulo».")
+        bl = s.get("bloques")
+        if bl is None:
+            bl = s["bloques"] = s.pop("parrafos", [])
+        if not isinstance(bl, list):
+            raise AvanzadoInvalido(f"En la sección {i}, «bloques» tiene que ser una lista.")
+        for j, b in enumerate(bl, 1):
+            _control_bloque(b, f"Sección {i} («{_txt(s['titulo'], 40)}»), bloque {j}")
+    rp = d.get("resumen_panel")
+    if rp is not None and not isinstance(rp, dict):
+        raise AvanzadoInvalido("«resumen_panel» tiene que ser un objeto.")
+    if isinstance(rp, dict) and rp.get("chances"):
+        n = nivel_chances(rp["chances"])
+        if not n:
+            raise AvanzadoInvalido(f"«resumen_panel.chances» tiene que ser uno de: {', '.join(NIVELES)}.")
+        rp["chances"] = n
+    notas = d.get("notas_pame")
+    if isinstance(notas, str):
+        d["notas_pame"] = [notas]
+    if "[FIRMA]" in str(d):
+        raise AvanzadoInvalido("Quedó «[FIRMA]» en el JSON.")
+    d.setdefault("version", 1)
+    return d
+
+
+def _fecha(v):
+    t = _txt(v, 40)
+    for f in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return _dt.datetime.strptime(t[:10], f).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _lista(v, n=10):
+    if isinstance(v, str):
+        v = [v]
+    return [_txt(x, 120) for x in (v or []) if _txt(x)][:n]
+
+
+def pendientes(d: dict) -> int:
+    return len(PENDIENTE.findall(str(d.get("secciones") or "")))
+
+
+def resumen(d: dict) -> dict:
+    """Lo que se ve en las listas sin abrir el informe (mismas claves que los IA, más «pendientes»)."""
+    rp = d.get("resumen_panel") if isinstance(d.get("resumen_panel"), dict) else {}
+    vto = _fecha(rp.get("vencimiento"))
+    return {
+        "chances": nivel_chances(rp.get("chances")),
+        "oponentes": _lista(rp.get("oponentes") or rp.get("oponente"), 5),
+        "articulos": _lista(rp.get("articulos"), 5),
+        "actas": _lista(rp.get("actas"), 10),
+        "vencimiento": vto.isoformat() if vto else "",
+        "camino": _txt(rp.get("camino"), 300),
+        "fecha_informe": _txt(d.get("fecha_informe"), 20),
+        "secciones": len(d.get("secciones") or []),
+        "pendientes": pendientes(d),
+        "notas": len(d.get("notas_pame") or []),
+    }
+
+
+def nombre_archivo(d: dict, tipo: str) -> str:
+    base = "Informe de oposicion" if tipo == "oposicion_avanzado" else "Informe de vista"
+    m = re.sub(r"[^\w\- ]", "", marca(d), flags=re.UNICODE).strip() or "marca"
+    return f"{base} {m}.docx"
+
+
+# ── Word ─────────────────────────────────────────────────────────────────────────────────────────────
+NEGRITA = re.compile(r"(\*\*[^*]+\*\*)")
+
+
+def generar_docx(d: dict, tipo: str) -> bytes:
+    """El Word con el formato del informe de Pame: título centrado, secciones numeradas, Arial."""
+    from docx import Document
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt, RGBColor
+
+    doc = Document(PLANTILLA)
+    body = doc.element.body
+    for el in list(body):
+        if el.tag != qn("w:sectPr"):
+            body.remove(el)
+    normal = doc.styles["Normal"]
+    normal.font.name = "Arial"
+    normal.font.size = Pt(10)
+    NEGRO = RGBColor(0, 0, 0)
+
+    def runs(p, texto, bold=False, size=None):
+        for parte in NEGRITA.split(str(texto)):
+            if not parte:
+                continue
+            fuerte = parte.startswith("**") and parte.endswith("**") and len(parte) > 4
+            if fuerte:
+                parte = parte[2:-2]
+            for trozo in re.split(r"(\[(?:completar|verificar)[^\]]*\])", parte, flags=re.I):
+                if not trozo:
+                    continue
+                r = p.add_run(trozo)
+                r.bold = True if (bold or fuerte) else None
+                r.font.name = "Arial"
+                r.font.color.rgb = NEGRO
+                if size:
+                    r.font.size = Pt(size)
+                if PENDIENTE.fullmatch(trozo):
+                    r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        return p
+
+    def parrafo(texto="", justificar=True, despues=4, antes=0, sangria=None, colgante=None, bold=False):
+        p = doc.add_paragraph()
+        pf = p.paragraph_format
+        pf.space_after, pf.space_before, pf.line_spacing = Pt(despues), Pt(antes), 1.15
+        if justificar:
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        if sangria is not None:
+            pf.left_indent = Pt(sangria)
+        if colgante is not None:
+            pf.first_line_indent = Pt(-colgante)
+        if texto:
+            runs(p, texto, bold=bold)
+        return p
+
+    def item(marcador, texto):
+        p = parrafo(sangria=36, colgante=18, despues=3)
+        r = p.add_run(marcador + "\t")
+        r.font.name = "Arial"
+        p.paragraph_format.tab_stops.add_tab_stop(Pt(36))
+        runs(p, texto)
+
+    def bordes(tabla):
+        tblPr = tabla._tbl.tblPr
+        b = OxmlElement("w:tblBorders")
+        for lado in ("top", "left", "bottom", "right", "insideH", "insideV"):
+            e = OxmlElement(f"w:{lado}")
+            e.set(qn("w:val"), "single"); e.set(qn("w:sz"), "4"); e.set(qn("w:color"), "000000")
+            b.append(e)
+        tblPr.append(b)
+
+    def tabla(t):
+        cols, filas = t["columnas"], t.get("filas") or []
+        tb = doc.add_table(rows=1 + len(filas), cols=len(cols))
+        tb.alignment = WD_TABLE_ALIGNMENT.CENTER
+        bordes(tb)
+        for i, fila in enumerate([cols] + filas):
+            for j, celda in enumerate(fila):
+                c = tb.cell(i, j)
+                c.text = ""
+                p = c.paragraphs[0]
+                p.paragraph_format.space_after = Pt(1)
+                if i == 0:
+                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                runs(p, celda, bold=(i == 0 or (j == 0 and t.get("primera_columna_negrita"))), size=9)
+        parrafo(despues=4)
+
+    # Título
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(12), Pt(18)
+    runs(p, _txt(d.get("titulo"), 120) or TITULO[tipo], bold=True, size=15)
+
+    for n, s in enumerate(d["secciones"], 1):
+        h = doc.add_paragraph()
+        h.paragraph_format.space_before, h.paragraph_format.space_after = Pt(16), Pt(6)
+        h.paragraph_format.keep_with_next = True
+        titulo = re.sub(r"^\s*\d+[.)]\s*", "", _txt(s["titulo"], 160))
+        runs(h, f"{n}.  {titulo.upper()}", size=13)
+        for b in s.get("bloques") or []:
+            if isinstance(b, str):
+                parrafo(b)
+            elif "dato" in b:
+                parrafo(f"{_txt(b['dato']).rstrip(':')}: {b.get('valor') or '.-'}", justificar=False, despues=3)
+            elif "subtitulo" in b:
+                q = parrafo(b["subtitulo"], bold=True, antes=6, despues=3, justificar=False)
+                q.paragraph_format.keep_with_next = True
+            elif "vinietas" in b:
+                for x in b["vinietas"]:
+                    item("●", x)
+            elif "numerada" in b:
+                for k, x in enumerate(b["numerada"], 1):
+                    item(f"{k}.", x)
+            elif "tabla" in b:
+                tabla(b["tabla"])
+            elif "aclaracion" in b:
+                parrafo(f"**Aclaración:** {b['aclaracion']}", antes=6)
+            elif "texto" in b:
+                parrafo(b["texto"])
+
+    f = d.get("firma")
+    if isinstance(f, dict) and f.get("nombre"):
+        parrafo(despues=12)
+        parrafo(f["nombre"], bold=True, justificar=False, despues=0)
+        for linea in f.get("lineas") or []:
+            parrafo(linea, justificar=False, despues=0)
+
+    doc.core_properties.title = f"{NOMBRE[tipo]} – {marca(d)}"
+    doc.core_properties.author = "Smarties Consultora"
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()

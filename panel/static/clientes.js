@@ -1795,7 +1795,7 @@ function conectarPoderes(clienteId) {
 function htmlInformes(lista) {
   if (!lista || !lista.length) return '<p class="crm-gris" style="margin-top:12px">Todavía no hay informes. Pegá el JSON que generó la IA con alguno de los botones.</p>';
   const cli = lista.filter(i => i.tipo === "cliente"), inte = lista.filter(i => i.tipo === "interno"), opo = lista.filter(i => i.tipo === "oposicion"),
-    vis = lista.filter(i => i.tipo === "vista");
+    vis = lista.filter(i => i.tipo === "vista"), avz = lista.filter(i => i.tipo === "oposicion_avanzado" || i.tipo === "vista_avanzado");
   const quien = i => `<span class="crm-gris">${fmtFechaHora(i.generado_en)}${i.generado_por ? " · " + esc(i.generado_por) : ""}</span>`;
   let h = "";
   if (cli.length) h += `<h4>Informes preliminares (para el cliente)</h4><ul class="cl-lista-simple">${cli.map(i => `<li data-informe="${i.id}">
@@ -1826,6 +1826,16 @@ function htmlInformes(lista) {
       <button type="button" class="cl-btn sec mini" data-inf-json title="Bajar el JSON completo">JSON</button>
       <button type="button" class="cl-btn peligro mini" data-inf-borrar title="Borrar este informe">×</button>
       ${r.camino ? `<div class="crm-gris" style="margin-top:4px;font-size:12.5px">→ ${esc(r.camino)}</div>` : ""}</li>`; }).join("")}</ul>`;
+  if (avz.length) h += `<h4>Informes avanzados (para el cliente, en Word)</h4><ul class="cl-lista-simple">${avz.map(i => {
+    const r = i.resumen || {};
+    const col = /^(muy bajas|bajas)$/.test(r.chances || "") ? "mal" : /^(bajas a medias|medias)$/.test(r.chances || "") ? "aviso" : r.chances ? "ok" : "";
+    return `<li data-informe="${i.id}">
+      ${quien(i)} · <strong>${esc(i.marca || "")}</strong> · ${i.tipo === "vista_avanzado" ? "vista" : "oposición"}${(r.oponentes || []).length ? ` vs. ${esc(r.oponentes.join(", "))}` : ""}
+      ${r.chances ? ` · <span class="cl-tag ${col}">chances ${esc(r.chances)}</span>` : ""}${r.pendientes ? ` · <span class="cl-tag aviso">${r.pendientes} pendiente(s)</span>` : ""}
+      <a class="cl-btn mini" style="text-decoration:none;display:inline-block" href="/informes/${i.id}${i.c ? `?c=${encodeURIComponent(i.c)}` : ""}" target="_blank" rel="noopener" title="Abre el informe en una pestaña nueva">Abrir link ↗</a>
+      <a class="cl-btn sec mini" style="text-decoration:none;display:inline-block" href="/api/informes/${i.id}/word" title="Bajar el Word con el formato de Smarties">Word</a>
+      <button type="button" class="cl-btn sec mini" data-inf-json title="Bajar el JSON completo">JSON</button>
+      <button type="button" class="cl-btn peligro mini" data-inf-borrar title="Borrar este informe">×</button></li>`; }).join("")}</ul>`;
   if (inte.length) h += `<h4>Informes IA internos</h4><ul class="cl-lista-simple">${inte.map(i => {
     const r = i.resumen || {};
     return `<li data-informe="${i.id}">

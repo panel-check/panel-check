@@ -2,7 +2,8 @@
  * (titular.html) y la del cliente (clientes.js): la lista agrupada por marca y el diálogo «Nuevo
  * informe», que carga el JSON a un cliente o a un lead que todavía no es cliente. Tipos: el informe
  * preliminar (al cliente en PDF + IA interno), el Informe Oposición IA (skill revisador-de-oposiciones)
- * y el Informe Vista IA (skill respondervistas, vistas de fondo del INPI).
+ * y el Informe Vista IA (skill respondervistas, vistas de fondo del INPI), y los informes avanzados de
+ * oposición y de vista (skills revisador-de-oposiciones-avanzado y respondervistas-avanzado), que se bajan en Word.
  * Depende de comun.js (api, apiJson). Estilos en informes_comun.css.
  * Todo texto que viene de la base pasa por ixEsc() antes de ir al HTML. */
 
@@ -17,6 +18,7 @@ const IX_ICO = {
   buscar: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   opo: '<svg viewBox="0 0 24 24"><path d="M12 3v18M5 21h14M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg>',
   vista: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  word: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m8 12 1.5 5L12 13l2.5 4L16 12"/></svg>',
 };
 
 /* Chances del informe de oposición → color del puntito. */
@@ -98,30 +100,47 @@ function ixDueno(g) {
 
 /* Informe Oposición IA: una tarjeta ancha con las chances, el oponente y el vencimiento de los 3 meses. */
 function ixDocOposicion(lista) {
+  if (!lista || !lista.length) return "";
   const u = lista[0];
   const dias = ixDiasHasta(u.vencimiento);
   const vto = u.vencimiento ? `vence ${ixFechaIso(u.vencimiento)}${dias != null ? (dias < 0 ? " (vencido)" : dias <= 30 ? ` (faltan ${dias} días)` : "") : ""}` : "";
-  return `<div class="ix-opo-celda"><div class="ix-doc opo">
+  return `<div class="ix-doc opo">
       <a class="ix-doc-abrir" href="${ixLink(u)}" target="_blank" rel="noopener" title="Abrir el informe de oposición">
         <span class="ix-doc-ico">${IX_ICO.opo}</span>
         <span class="ix-doc-txt"><span class="ix-doc-titulo">Informe Oposición IA${u.oponentes && u.oponentes.length ? ` · vs. ${ixEsc(u.oponentes.join(", "))}` : ""}</span>
           <span class="ix-doc-meta">${u.chances ? `<span class="ix-punto ${ixColorChances(u.chances)}"></span>Chances ${ixEsc(u.chances)}` : "Sin chances"}${u.oposiciones ? ` · ${ixPlural(u.oposiciones, "oposición", "oposiciones")}` : ""}${vto ? ` · <span class="${dias != null && dias <= 30 ? "ix-urgente" : ""}">${ixEsc(vto)}</span>` : ""}</span>
           ${u.camino ? `<span class="ix-doc-meta ix-camino">→ ${ixEsc(u.camino)}</span>` : ""}</span></a>
-    </div>${ixVersiones(lista)}</div>`;
+    </div>${ixVersiones(lista)}`;
 }
 
 /* Informe Vista IA: una tarjeta ancha con las chances, el artículo invocado y el vencimiento de la vista. */
 function ixDocVista(lista) {
+  if (!lista || !lista.length) return "";
   const u = lista[0];
   const dias = ixDiasHasta(u.vencimiento);
   const vto = u.vencimiento ? `vence ${ixFechaIso(u.vencimiento)}${dias != null ? (dias < 0 ? " (vencida)" : dias <= 30 ? ` (faltan ${dias} días)` : "") : ""}` : "";
-  return `<div class="ix-opo-celda"><div class="ix-doc vista">
+  return `<div class="ix-doc vista">
       <a class="ix-doc-abrir" href="${ixLink(u)}" target="_blank" rel="noopener" title="Abrir el informe de vista">
         <span class="ix-doc-ico">${IX_ICO.vista}</span>
         <span class="ix-doc-txt"><span class="ix-doc-titulo">Informe Vista IA${u.articulos && u.articulos.length ? ` · ${ixEsc(u.articulos.join(", "))}` : ""}</span>
           <span class="ix-doc-meta">${u.chances ? `<span class="ix-punto ${ixColorChances(u.chances)}"></span>Chances ${ixEsc(u.chances)}` : "Sin chances"}${u.vistas ? ` · ${ixPlural(u.vistas, "vista", "vistas")}` : ""}${u.actas && u.actas.length ? ` · acta${u.actas.length > 1 ? "s" : ""} ${ixEsc(u.actas.join(", "))}` : ""}${vto ? ` · <span class="${dias != null && dias <= 30 ? "ix-urgente" : ""}">${ixEsc(vto)}</span>` : ""}</span>
           ${u.camino ? `<span class="ix-doc-meta ix-camino">→ ${ixEsc(u.camino)}</span>` : ""}</span></a>
-    </div>${ixVersiones(lista)}</div>`;
+    </div>${ixVersiones(lista)}`;
+}
+
+/* Informe avanzado (oposición o vista, el que se entrega al cliente): abre la página y baja el Word. */
+function ixDocAvanzado(lista, tipo) {
+  if (!lista || !lista.length) return "";
+  const u = lista[0], vis = tipo === "vista_avanzado";
+  const dias = ixDiasHasta(u.vencimiento);
+  const vto = u.vencimiento ? `vence ${ixFechaIso(u.vencimiento)}${dias != null ? (dias < 0 ? (vis ? " (vencida)" : " (vencido)") : dias <= 30 ? ` (faltan ${dias} días)` : "") : ""}` : "";
+  return `<div class="ix-doc word">
+      <a class="ix-doc-abrir" href="${ixLink(u)}" target="_blank" rel="noopener" title="Abrir el informe avanzado">
+        <span class="ix-doc-ico">${IX_ICO.word}</span>
+        <span class="ix-doc-txt"><span class="ix-doc-titulo">Informe ${vis ? "de vista" : "de oposición"} avanzado${u.fecha_informe ? ` · ${ixEsc(u.fecha_informe)}` : ""}</span>
+          <span class="ix-doc-meta">${u.chances ? `<span class="ix-punto ${ixColorChances(u.chances)}"></span>Chances ${ixEsc(u.chances)}` : "Para el cliente"}${u.pendientes ? ` · <span class="ix-urgente">${ixPlural(u.pendientes, "dato pendiente", "datos pendientes")}</span>` : ""}${vto ? ` · <span class="${dias != null && dias <= 30 ? "ix-urgente" : ""}">${ixEsc(vto)}</span>` : ""}</span></span></a>
+      <a class="ix-doc-bajar" href="/api/informes/${u.id}/word" title="Descargar el Word">${IX_ICO.bajar}</a>
+    </div>${ixVersiones(lista)}`;
 }
 
 /* La lista. `mostrarDueno` en false para la ficha del lead (ya se sabe de quién es). `seleccion` (Más →
@@ -138,7 +157,9 @@ function ixListaHtml(grupos, { mostrarDueno = true, seleccion = false, elegidos 
       ${seleccion ? `<label class="ix-sel" title="Seleccionar"><input type="checkbox" data-ix-sel="${i}"${marcado ? " checked" : ""} aria-label="Seleccionar ${ixEsc(g.marca || "la marca")}" /></label>` : ""}
       <div class="ix-marca"><div><span class="ix-marca-nombre">${ixEsc(g.marca || "—")}</span>${ref}${opo ? '<span class="ix-ref opo">OPOSICIÓN</span>' : ""}${vis ? '<span class="ix-ref vista">VISTA</span>' : ""}${arch}</div>
         ${mostrarDueno ? `<div class="ix-dueno">${ixDueno(g)}</div>` : ""}</div>
-      ${opo ? ixDocOposicion(g.oposicion) : vis ? ixDocVista(g.vista || []) : ixDocPdf(g.cliente, g) + ixDocIa(g.interno, g)}
+      ${opo ? `<div class="ix-opo-celda">${ixDocOposicion(g.oposicion) + ixDocAvanzado(g.oposicion_avanzado, "oposicion_avanzado")}</div>`
+        : vis ? `<div class="ix-opo-celda">${ixDocVista(g.vista || []) + ixDocAvanzado(g.vista_avanzado, "vista_avanzado")}</div>`
+        : ixDocPdf(g.cliente, g) + ixDocIa(g.interno, g)}
       <div class="ix-fecha" title="Último informe cargado"><strong>${ixEsc(ixFechaCorta(g.ultimo))}</strong>último</div>
     </div>`;
   }).join("")}</div>`;
@@ -161,6 +182,16 @@ function ixPrevia(texto) {
   let d;
   try { d = JSON.parse(t); } catch (e) { return { ok: false, html: `<span class="mal">No es un JSON válido: ${ixEsc(e.message)}</span>` }; }
   if (!d || typeof d !== "object" || Array.isArray(d)) return { ok: false, html: '<span class="mal">No es un informe.</span>' };
+  if (d.tipo === "informe_oposicion_avanzado" || d.tipo === "informe_vista_avanzado") {
+    const tipo = d.tipo === "informe_vista_avanzado" ? "vista_avanzado" : "oposicion_avanzado";
+    const secs = Array.isArray(d.secciones) ? d.secciones : [];
+    const sinTitulo = secs.some((x) => !x || typeof x !== "object" || !String(x.titulo || "").trim());
+    const pend = (JSON.stringify(secs).match(/\[(completar|verificar)[^\]]*\]/gi) || []).length;
+    const faltas = [!d.marca && "marca", !secs.length && "secciones", sinTitulo && "secciones[].titulo"].filter(Boolean);
+    return { ok: !faltas.length, tipo, marca: d.marca || "", html: `<span class="tipo word">${IX_NOMBRE[tipo]}</span><strong>${ixEsc(d.marca || "— falta la marca —")}</strong>
+      · ${ixPlural(secs.length, "sección", "secciones")}${d.fecha_informe ? " · " + ixEsc(d.fecha_informe) : ""}${pend ? ` · <span class="mal">${ixPlural(pend, "dato pendiente", "datos pendientes")}</span>` : ""}` +
+      (faltas.length ? `<br><span class="mal">Falta ${ixEsc(faltas.join(", "))}.</span>` : "") };
+  }
   if (d.tipo === "informe_oposicion_ia" || (!d.tipo && d.oposiciones && d.marca_cliente)) {
     const marca = (d.marca_cliente || {}).denominacion || "";
     const ops = Array.isArray(d.oposiciones) ? d.oposiciones : [];
@@ -211,10 +242,11 @@ function ixPrevia(texto) {
  * Arriba se elige qué se carga: el informe preliminar (dos cuadros separados: el JSON del informe al
  * cliente, que arma el PDF, y el del IA interno; uno o los dos, y si van los dos primero el del cliente
  * para que el interno tome su INFPR), el Informe Oposición IA (un cuadro, el JSON de la skill
- * revisador-de-oposiciones) o el Informe Vista IA (un cuadro, el JSON de la skill respondervistas).
+ * revisador-de-oposiciones) o el Informe Vista IA (un cuadro, el JSON de la skill respondervistas). En
+ * oposición y en vista hay un segundo cuadro opcional para el informe avanzado (el que se baja en Word).
  * destino: {cliente_id, nombre, tipo:"cliente"} | {lead_clave, nombre, tipo:"lead"} | null (se elige buscando)
  * fijo: el destino no se puede cambiar (ficha del lead o del cliente).
- * solo: "cliente" | "interno" | "oposicion" | "vista" muestra un solo cuadro y no deja cambiar de tipo.
+ * solo: "cliente" | "interno" | "oposicion" | "vista" | "oposicion_avanzado" | "vista_avanzado" muestra un solo cuadro y no deja cambiar de tipo.
  * modo: "preliminar" | "oposicion" | "vista": con qué tipo abre (se puede cambiar). */
 const IX_CAJAS = {
   cliente: { titulo: "Informe al cliente (PDF)", ico: "pdf",
@@ -233,10 +265,20 @@ const IX_CAJAS = {
     ayuda: "Pegá el JSON que entrega la skill <strong>respondervistas</strong> con el análisis de una vista de fondo del INPI. Es de uso interno: queda guardado para el estudio, no se manda al cliente.",
     placeholder: '{ "tipo": "informe_vista_ia", "resumen_express": { … }, "vistas": [ … ] }',
     otro: "Ese no es el JSON de vista: es el de otro informe (elegí el tipo que corresponde arriba)." },
+  oposicion_avanzado: { titulo: "Informe de oposición avanzado (Word)", ico: "word",
+    ayuda: "El que arma la skill <strong>revisador-de-oposiciones-avanzado</strong> cuando el cliente pagó el informe y mandó el formulario. Es para el cliente: desde el informe se baja en Word con el formato de Smarties.",
+    placeholder: '{ "tipo": "informe_oposicion_avanzado", "marca": "…", "secciones": [ … ] }',
+    otro: "Ese no es el JSON del informe de oposición avanzado: pegalo en el cuadro que corresponde." },
+  vista_avanzado: { titulo: "Informe de vista avanzado (Word)", ico: "word",
+    ayuda: "El que arma la skill <strong>respondervistas-avanzado</strong> cuando el cliente pagó el informe y mandó el formulario. Es para el cliente: desde el informe se baja en Word con el formato de Smarties.",
+    placeholder: '{ "tipo": "informe_vista_avanzado", "marca": "…", "secciones": [ … ] }',
+    otro: "Ese no es el JSON del informe de vista avanzado: pegalo en el cuadro que corresponde." },
 };
-const IX_NOMBRE = { cliente: "Informe al cliente (PDF)", interno: "Informe IA interno", oposicion: "Informe Oposición IA", vista: "Informe Vista IA" };
+const IX_NOMBRE = { cliente: "Informe al cliente (PDF)", interno: "Informe IA interno", oposicion: "Informe Oposición IA", vista: "Informe Vista IA",
+  oposicion_avanzado: "Informe de oposición avanzado", vista_avanzado: "Informe de vista avanzado" };
 const IX_MODOS = ["preliminar", "oposicion", "vista"];
-const ixModoDe = (tipo) => tipo === "oposicion" || tipo === "vista" ? tipo : "preliminar";
+const ixModoDe = (tipo) => tipo === "oposicion" || tipo === "oposicion_avanzado" ? "oposicion"
+  : tipo === "vista" || tipo === "vista_avanzado" ? "vista" : "preliminar";
 
 /* Link «abrir en el panel» que arman las skills de Claude: /informes#cargar=<JSON comprimido>.
  * Formato: «z.» + base64url(deflate-raw(JSON en UTF-8)), o «j.» + base64url(JSON) sin comprimir.
@@ -284,11 +326,12 @@ function ixNuevoInforme({ destino = null, fijo = false, marca = "", solo = "", e
     document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && modal.classList.contains("abierto")) cerrar(); });
   }
   const $m = (id) => modal.querySelector("#" + id);
-  modo = solo === "oposicion" || solo === "vista" ? solo : IX_MODOS.includes(modo) ? modo : "preliminar";
+  modo = solo ? ixModoDe(solo) : IX_MODOS.includes(modo) ? modo : "preliminar";
   let tipos = [];
   let elegido = destino;
   const nuevoEst = () => ({ previa: { ok: false }, hecho: null });
-  const est = { cliente: nuevoEst(), interno: nuevoEst(), oposicion: nuevoEst(), vista: nuevoEst() };
+  const est = { cliente: nuevoEst(), interno: nuevoEst(), oposicion: nuevoEst(), vista: nuevoEst(),
+    oposicion_avanzado: nuevoEst(), vista_avanzado: nuevoEst() };
   const cuerpo = $m("ix-cuerpo"), estado = $m("ix-estado"), guardar = $m("ix-guardar");
   $m("ix-titulo").textContent = solo ? `Cargar ${IX_NOMBRE[solo].replace(" (PDF)", "")}` : "Nuevo informe";
   cuerpo.innerHTML = `
@@ -297,15 +340,15 @@ function ixNuevoInforme({ destino = null, fijo = false, marca = "", solo = "", e
     ${solo ? "" : `<p class="ix-paso">Qué informe</p>
     <div class="ix-segmentos ix-modo" id="ix-modo" role="group" aria-label="Tipo de informe">
       <button type="button" data-modo="preliminar">Informe preliminar <span class="ix-n">PDF al cliente + IA interno</span></button>
-      <button type="button" data-modo="oposicion">Informe Oposición IA</button>
-      <button type="button" data-modo="vista">Informe Vista IA</button>
+      <button type="button" data-modo="oposicion">Oposición <span class="ix-n">IA + avanzado (Word)</span></button>
+      <button type="button" data-modo="vista">Vista <span class="ix-n">IA + avanzado (Word)</span></button>
     </div>`}
     <div id="ix-cajas"></div>`;
   estado.textContent = ""; estado.className = "ix-estado";
   $m("ix-cancelar").textContent = "Cancelar";
 
   function pintarCajas() {
-    tipos = solo ? [solo] : modo === "preliminar" ? ["cliente", "interno"] : [modo];
+    tipos = solo ? [solo] : modo === "preliminar" ? ["cliente", "interno"] : [modo, modo + "_avanzado"];
     tipos.forEach((t) => { est[t] = nuevoEst(); });
     if (!solo) cuerpo.querySelectorAll("#ix-modo [data-modo]").forEach((b) => b.classList.toggle("activo", b.dataset.modo === modo));
     const varias = tipos.length > 1;
@@ -317,14 +360,14 @@ function ixNuevoInforme({ destino = null, fijo = false, marca = "", solo = "", e
       <textarea id="ix-texto-${t}" spellcheck="false" placeholder='${IX_CAJAS[t].placeholder}'></textarea>
       <div class="ix-previa" id="ix-previa-${t}"></div>
     </div>`).join("") +
-      (varias ? '<p class="ix-nota">Podés pegar uno solo o los dos. Si pegás los dos, el interno toma la misma referencia INFPR que el PDF.</p>' : "");
+      (varias ? `<p class="ix-nota">Podés pegar uno solo o los dos.${modo === "preliminar" ? " Si pegás los dos, el interno toma la misma referencia INFPR que el PDF." : ""}</p>` : "");
     tipos.forEach((t) => {
       const ta = $m("ix-texto-" + t);
       ta.addEventListener("input", () => {
         let p = ixPrevia(ta.value);
         if (p.tipo && p.tipo !== t) {
-          const msg = p.tipo === "oposicion" || p.tipo === "vista"
-            ? `Ese es el JSON del ${IX_NOMBRE[p.tipo]}: ${solo ? "este cuadro es para otro informe" : `elegí «${IX_NOMBRE[p.tipo]}» arriba`}.`
+          const msg = p.tipo !== "cliente" && p.tipo !== "interno"
+            ? `Ese es el JSON del ${IX_NOMBRE[p.tipo]}: ${solo ? "este cuadro es para otro informe" : tipos.includes(p.tipo) ? "pegalo en su cuadro" : "elegí el tipo que corresponde arriba"}.`
             : IX_CAJAS[t].otro;
           p = { ok: false, html: `<span class="mal">${msg}</span>` };
         }
@@ -346,7 +389,9 @@ function ixNuevoInforme({ destino = null, fijo = false, marca = "", solo = "", e
     guardar.disabled = !elegido || !l.length || malos.length > 0;
     guardar.textContent = l.includes("cliente") && l.includes("interno") ? "Generar PDF y guardar los dos"
       : l.includes("cliente") ? "Generar PDF" : l.includes("interno") ? "Guardar informe interno"
-      : l.includes("oposicion") ? "Guardar informe de oposición" : l.includes("vista") ? "Guardar informe de vista" : "Guardar";
+      : l.length > 1 ? "Guardar los dos"
+      : l.includes("oposicion") ? "Guardar informe de oposición" : l.includes("vista") ? "Guardar informe de vista"
+      : l.includes("oposicion_avanzado") || l.includes("vista_avanzado") ? "Guardar informe avanzado" : "Guardar";
   };
 
   function pintarDestino() {
@@ -431,17 +476,18 @@ function ixNuevoInforme({ destino = null, fijo = false, marca = "", solo = "", e
     $m("ix-texto-" + t).disabled = true;
     $m("ix-previa-" + t).innerHTML = `<span class="bien">✓ Guardado${r.referencia ? " · " + ixEsc(r.referencia) : ""}</span>
       <a class="ix-boton chico" href="${ixLink(r)}" target="_blank" rel="noopener">${t === "cliente" ? "Ver el PDF ↗" : "Ver el informe ↗"}</a>
-      ${t === "cliente" ? `<a class="ix-boton sec chico" href="/api/informes/${r.id}/pdf">Descargar PDF</a>` : ""}`;
+      ${t === "cliente" ? `<a class="ix-boton sec chico" href="/api/informes/${r.id}/pdf">Descargar PDF</a>` : ""}
+      ${t.endsWith("_avanzado") ? `<a class="ix-boton sec chico" href="/api/informes/${r.id}/word">Descargar Word</a>` : ""}`;
   }
 
   guardar.onclick = async () => {
     if (guardar.disabled) return;
     guardar.disabled = true; estado.className = "ix-estado";
-    const orden = ["cliente", "interno", "oposicion", "vista"].filter((t) => listos().includes(t));  // el del cliente primero: el interno hereda su INFPR
+    const orden = ["cliente", "interno", "oposicion", "vista", "oposicion_avanzado", "vista_avanzado"].filter((t) => listos().includes(t));  // el del cliente primero: el interno hereda su INFPR
     let alguno = false;
     for (const t of orden) {
       estado.textContent = t === "cliente" ? "Generando el PDF…" : t === "interno" ? "Guardando el informe interno…"
-        : t === "vista" ? "Guardando el informe de vista…" : "Guardando el informe de oposición…";
+        : t === "vista" ? "Guardando el informe de vista…" : t.endsWith("_avanzado") ? "Guardando el informe avanzado…" : "Guardando el informe de oposición…";
       try {
         const body = { texto: $m("ix-texto-" + t).value, tipo: t,
           ...(elegido.cliente_id ? { cliente_id: elegido.cliente_id } : { lead_clave: elegido.lead_clave }) };

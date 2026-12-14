@@ -521,11 +521,12 @@ CREATE INDEX IF NOT EXISTS idx_poderes_cliente ON poderes_generados(cliente_id, 
 -- Informes preliminares de viabilidad marcaria (panel/informes_viabilidad.py):
 -- el JSON para el cliente (con el que se arma el PDF) y el informe IA interno;
 -- el Informe Oposición IA (tipo 'oposicion', panel/informes_oposicion.py) y el Informe Vista IA
--- (tipo 'vista', panel/informes_vista.py).
+-- (tipo 'vista', panel/informes_vista.py); los informes avanzados con Word ('oposicion_avanzado' y
+-- 'vista_avanzado', panel/informes_avanzado.py).
 CREATE TABLE IF NOT EXISTS informes_viabilidad (
     id            SERIAL PRIMARY KEY,
     cliente_id    INTEGER REFERENCES clientes(id) ON DELETE CASCADE,
-    tipo          TEXT NOT NULL CHECK (tipo IN ('cliente', 'interno', 'oposicion', 'vista')),
+    tipo          TEXT NOT NULL CHECK (tipo IN ('cliente', 'interno', 'oposicion', 'vista', 'oposicion_avanzado', 'vista_avanzado')),
     marca         TEXT,
     datos         JSONB NOT NULL,
     generado_por  TEXT,

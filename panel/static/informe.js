@@ -1,6 +1,7 @@
 /* Página /informes/{id}: abre un informe en su propia dirección. El del cliente se ve como PDF;
  * el interno de la IA, el Informe Oposición IA (skill revisador-de-oposiciones) y el Informe Vista IA
- * (skill respondervistas), como página. */
+ * (skill respondervistas), como página. Los informes avanzados de oposición y de vista (skills
+ * revisador-de-oposiciones-avanzado y respondervistas-avanzado) se ven como documento y se bajan en Word. */
 
 (function () {
   const $ = id => document.getElementById(id);
@@ -62,7 +63,9 @@
     const fmt2 = r.tipo === "cliente" && r.datos && r.datos.formato === 2;
     const ref = fmt2 ? (r.datos.encabezado || {}).referencia : ((r.datos || {}).caso || {}).referencia;
     const titulo = r.tipo === "cliente" ? "Informe preliminar de viabilidad"
-      : r.tipo === "oposicion" ? "Informe Oposición IA" : r.tipo === "vista" ? "Informe Vista IA" : "Informe IA interno";
+      : r.tipo === "oposicion" ? "Informe Oposición IA" : r.tipo === "vista" ? "Informe Vista IA"
+      : r.tipo === "oposicion_avanzado" ? "Informe de oposición avanzado" : r.tipo === "vista_avanzado" ? "Informe de vista avanzado"
+      : "Informe IA interno";
     document.title = `${titulo} — ${r.marca || ""}`;
     return `<div class="inf-barra">
       <div><h2>${esc(titulo)} · ${esc(r.marca || "")}${ref && /^INFPR-\d+$/i.test(ref) ? ` · <span class="cl-tag">${esc(ref)}</span>` : ""}</h2>
@@ -377,6 +380,53 @@
     if (bg) bg.addEventListener("click", () => gvAbrir(r));
   }
 
+  // Informe avanzado (oposición o vista): el documento tal como sale en el Word, con las notas para Pame aparte.
+  function avanzado(r) {
+    const d = r.datos || {}, rp = d.resumen_panel || {};
+    const esVista = r.tipo === "vista_avanzado";
+    const ch = rp.chances || "";
+    const colorCh = /^(muy bajas|bajas)$/.test(ch) ? "mal" : /^(bajas a medias|medias)$/.test(ch) ? "aviso" : ch ? "ok" : "";
+    // **negrita** y los pendientes [completar …] / [verificar …] resaltados, como en el Word.
+    const rico = t => esc(String(t ?? "")).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\[(completar|verificar)[^\]]*\]/gi, m => `<mark>${m}</mark>`);
+    const bloque = b => {
+      if (typeof b === "string") return `<p>${rico(b)}</p>`;
+      if (!b || typeof b !== "object") return "";
+      if ("dato" in b) return `<p class="av-dato">${rico(String(b.dato).replace(/:\s*$/, ""))}: ${rico(b.valor || ".-")}</p>`;
+      if ("subtitulo" in b) return `<p class="av-sub">${rico(b.subtitulo)}</p>`;
+      if ("vinietas" in b) return `<ul>${(b.vinietas || []).map(x => `<li>${rico(x)}</li>`).join("")}</ul>`;
+      if ("numerada" in b) return `<ol>${(b.numerada || []).map(x => `<li>${rico(x)}</li>`).join("")}</ol>`;
+      if ("aclaracion" in b) return `<p><strong>Aclaración:</strong> ${rico(b.aclaracion)}</p>`;
+      if ("texto" in b) return `<p>${rico(b.texto)}</p>`;
+      if ("tabla" in b) {
+        const t = Array.isArray(b.tabla) ? { columnas: b.tabla[0] || [], filas: b.tabla.slice(1) } : (b.tabla || {});
+        return `<div style="overflow-x:auto"><table class="av-tabla"><thead><tr>${(t.columnas || []).map(c => `<th>${rico(c)}</th>`).join("")}</tr></thead>
+          <tbody>${(t.filas || []).map(f => `<tr>${f.map((c, j) => `<td>${j === 0 && t.primera_columna_negrita ? `<strong>${rico(c)}</strong>` : rico(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      }
+      return "";
+    };
+    const secs = Array.isArray(d.secciones) ? d.secciones : [];
+    const pend = (JSON.stringify(secs).match(/\[(completar|verificar)[^\]]*\]/gi) || []).length;
+    const notas = Array.isArray(d.notas_pame) ? d.notas_pame : d.notas_pame ? [d.notas_pame] : [];
+    const vto = rp.vencimiento ? String(rp.vencimiento).replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1") : "";
+    const quien = esVista ? (Array.isArray(rp.articulos) ? rp.articulos.join(", ") : rp.articulos || "")
+      : (Array.isArray(rp.oponentes) ? rp.oponentes.join(", ") : rp.oponentes || rp.oponente || "");
+    const titulo = d.titulo || (esVista ? "INFORME DE VISTA MARCARIA" : "INFORME DE OPOSICIÓN MARCARIA");
+    cont.innerHTML = barra(r, `<a class="cl-btn" href="/api/informes/${r.id}/word" title="Word editable con el formato del informe de Smarties (encabezado y pie incluidos)">⬇ Descargar Word</a>`) + `
+      <div class="inf-kpis">
+        <div class="inf-kpi"><b class="op-ch ${colorCh}">${esc(ch || "—")}</b><span>chances</span></div>
+        <div class="inf-kpi"><b>${esc(vto || "—")}</b><span>${esVista ? "vence la vista" : "vencen los 3 meses"}</span></div>
+        <div class="inf-kpi"><b class="${pend ? "op-ch aviso" : ""}">${pend}</b><span>${pend === 1 ? "dato pendiente" : "datos pendientes"} (resaltados)</span></div>
+        <div class="inf-kpi" style="flex:1"><b style="font-size:15px">${esc(quien || "—")}</b><span>${esVista ? "artículo invocado" : "oponente"}</span></div>
+      </div>
+      ${rp.camino ? `<div class="inf-caja"><h3>Camino sugerido</h3><p class="inf-obs">${esc(rp.camino)}</p></div>` : ""}
+      ${notas.length ? `<div class="inf-caja av-notas"><h3>Notas para Pame (no van en el Word)</h3>${lista(notas)}</div>` : ""}
+      <div class="av-hoja"><h1>${esc(titulo)}</h1>
+        ${secs.map((s, i) => `<h2>${i + 1}. ${esc(String(s.titulo || "").replace(/^\s*\d+[.)]\s*/, "").toUpperCase())}</h2>${(s.bloques || s.parrafos || []).map(bloque).join("")}`).join("")}
+        ${d.firma && d.firma.nombre ? `<p style="margin-top:28px"><strong>${esc(d.firma.nombre)}</strong>${(d.firma.lineas || []).map(l => `<br>${esc(l)}`).join("")}</p>` : ""}
+      </div>`;
+  }
+
   (async function () {
     if (!iid) { cont.innerHTML = '<p class="crm-error">Falta el número de informe.</p>'; return; }
     let r;
@@ -404,6 +454,8 @@
       oposicion(r);
     } else if (r.tipo === "vista") {
       vista(r);
+    } else if (r.tipo === "oposicion_avanzado" || r.tipo === "vista_avanzado") {
+      avanzado(r);
     } else {
       interno(r);
     }
