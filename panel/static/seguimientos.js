@@ -814,8 +814,8 @@ function bloqueExpediente(d) {
       ${celda("Presentada", m.fecha_presentacion && fecha(m.fecha_presentacion))}
       ${celda("Publicada", m.fecha_publicacion && (fecha(m.fecha_publicacion) + (m.boletin ? ` · Boletín N° ${m.boletin}` : "")))}
       ${celda("Concedida", m.fecha_concesion && fecha(m.fecha_concesion))}
-      ${m.tuvo_oposicion ? celda("Oposición", detalleOposicion(m.detalle_oposicion)) : ""}
-    </div>`;
+      ${m.tuvo_oposicion ? celda(/vista/i.test(m.detalle_oposicion || "") ? "Vista" : "Oposición", detalleOposicion(m.detalle_oposicion)) : ""}
+    </div>${m.tuvo_oposicion ? `<div class="sg-ver-opo"><button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-ver-opo="${esc(m.acta)}" data-es-vista="${/vista/i.test(m.detalle_oposicion || "") && !/opo/i.test(m.detalle_oposicion || "") ? 1 : ""}">${/vista/i.test(m.detalle_oposicion || "") && !/opo/i.test(m.detalle_oposicion || "") ? "👁 Ver vista" : "⚠ Ver oposición"}</button></div>` : ""}`;
     datos = todas.map(ficha).join("");
   }
   return `<div class="sg-bloque"><h3>📂 Expediente y bitácora</h3>${avisoResultado(d)}${datos}${listaSolicitudes(d)}
@@ -1071,13 +1071,35 @@ document.addEventListener("click", (ev) => {
   if (b) abrirFicha(Number(b.dataset.abrirTrabajo));
 });
 
+// «Ver oposición» / «Ver vista» de un acta (14/12/2026): el mismo popup que en Leads, con el oponente, el
+// fundamento, los plazos y la marca que invoca; o el detalle de la vista.
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-ver-opo]");
+  if (!b) return;
+  const acta = b.dataset.verOpo;
+  b.disabled = true;
+  try {
+    const r = await pedir(`/api/marcas/por-actas?actas=${encodeURIComponent(acta)}`);
+    const row = (r.rows || [])[0];
+    if (row && b.dataset.esVista && row.tuvo_vista && typeof abrirModalVistaPre === "function") {
+      window._filasVistaPre[acta] = row; abrirModalVistaPre(acta);
+    } else if (row && (row.oponente_nombre || row.fundamento_oposicion || !b.dataset.esVista) && typeof abrirModalOposicion === "function") {
+      window._filasOposicion = window._filasOposicion || {}; window._filasOposicion[acta] = row; abrirModalOposicion(acta);
+    } else {
+      mostrarAviso(row ? `La vista del acta ${acta} todavía no se leyó en detalle: abrí la grilla digital para verla.` : `El acta ${acta} no está en la base de Leads, así que no hay detalle guardado. Mirala en la grilla digital.`, "aviso");
+    }
+  } catch (e) { mostrarAviso(`No se pudo abrir: ${e.message}`, "aviso"); }
+  finally { b.disabled = false; }
+});
+
 function bloqueInformes(d) {
   const item = (i) => `<li><a href="/informes/${i.id}" target="_blank" rel="noopener"><b>${esc(i.tipo_nombre)}</b>${i.marca ? ` · ${esc(i.marca)}` : ""}</a>
       <small>${fecha(i.generado_en)}${i.generado_por ? ` · ${esc(i.generado_por)}` : ""}</small></li>`;
   const suyos = d.informes || [], otros = d.otros_informes || [];
   if (!suyos.length && !otros.length) return "";
   return `<div class="sg-bloque"><h3>📄 Informes <span class="der"><a href="/clientes?cliente=${d.trabajo.cliente_id}&ctab=informes" data-cliente-popup="${d.trabajo.cliente_id}" data-ctab="informes">Ver en el cliente →</a></span></h3>
-    ${suyos.length ? `<ul class="sg-informes">${suyos.map(item).join("")}</ul>` : '<p class="sg-exp-aviso">No hay informes de esta marca.</p>'}
+    ${suyos.length ? `<ul class="sg-informes">${item(suyos[0])}</ul>` : '<p class="sg-exp-aviso">No hay informes de esta marca.</p>'}
+    ${suyos.length > 1 ? `<details class="sg-otros"><summary>Ver informes anteriores (${suyos.length - 1})</summary><ul class="sg-informes">${suyos.slice(1).map(item).join("")}</ul></details>` : ""}
     ${otros.length ? `<details class="sg-otros"><summary>Otros informes del cliente (${otros.length})</summary><ul class="sg-informes">${otros.map(item).join("")}</ul></details>` : ""}
   </div>`;
 }
