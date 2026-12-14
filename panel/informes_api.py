@@ -16,11 +16,14 @@ Rutas (todas con sesión):
   GET    /api/informes/destinos?q=             «Nuevo informe»: clientes y leads de los boletines que coinciden
   POST   /api/clientes/{id}/informes/oposicion pegar el JSON del Informe Oposición IA (informes_oposicion.py)
   POST   /api/clientes/{id}/informes/vista     pegar el JSON del Informe Vista IA (informes_vista.py)
-  POST   /api/informes/cargar                  pegar un JSON (cliente, interno, oposición o vista; se reconoce solo) para un
+  POST   /api/informes/cargar                  pegar un JSON (cliente, interno, oposición, vista o los avanzados de oposición
+                                               y de vista; se reconoce solo) para un
                                                cliente (cliente_id) o un lead que no es cliente (lead_clave)
   GET    /api/informes/{iid}                   el JSON guardado
   GET    /api/informes/{iid}/pdf               el PDF (solo los del cliente); con ver=1 se abre en el navegador
   GET    /api/informes/{iid}/json              descargar el JSON
+  GET    /api/informes/{iid}/word              el Word de los informes avanzados de oposición o de vista
+                                               (informes_avanzado.py); con ver=1 no fuerza la descarga
   DELETE /api/informes/{iid}                   borrar
 """
 
@@ -35,6 +38,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+import informes_avanzado as iav
 import informes_oposicion as io_
 import informes_vista as ivi
 import informes_viabilidad as iv
@@ -49,7 +53,8 @@ class JsonCarga(BaseModel):
     texto: str
     cliente_id: Optional[int] = None
     lead_clave: Optional[str] = None
-    tipo: Optional[str] = None  # "cliente" | "interno" | "oposicion" | "vista"; sin tipo se reconoce por el JSON
+    tipo: Optional[str] = None  # "cliente" | "interno" | "oposicion" | "vista" | "oposicion_avanzado" | "vista_avanzado";
+    #                             sin tipo se reconoce por el JSON
 
 
 class Archivar(BaseModel):
@@ -58,13 +63,19 @@ class Archivar(BaseModel):
     archivar: bool = True
 
 
-TIPOS = ("cliente", "interno", "oposicion", "vista")
+TIPOS = ("cliente", "interno", "oposicion", "vista", "oposicion_avanzado", "vista_avanzado")
+AVANZADOS = ("oposicion_avanzado", "vista_avanzado")
 NOMBRE_TIPO = {"cliente": "Informe al cliente (PDF)", "interno": "Informe IA interno", "oposicion": "Informe Oposición IA",
-               "vista": "Informe Vista IA"}
+               "vista": "Informe Vista IA", "oposicion_avanzado": "Informe de oposición avanzado",
+               "vista_avanzado": "Informe de vista avanzado"}
+# Familia de cada tipo en Más → Informes: los avanzados van con el IA de su mismo trámite.
+FAMILIA = {"oposicion": "oposicion", "oposicion_avanzado": "oposicion", "vista": "vista", "vista_avanzado": "vista"}
 
 
 def tipo_de_json(d: dict) -> str:
-    """Qué informe es el JSON pegado: el de oposición, el de vista, el interno o el del cliente."""
+    """Qué informe es el JSON pegado: un avanzado, el de oposición, el de vista, el interno o el del cliente."""
+    if iav.es_avanzado(d):
+        return iav.tipo_de(d)
     if io_.es_oposicion(d):
         return "oposicion"
     if ivi.es_vista(d):
@@ -182,6 +193,13 @@ def crear_router(verificar_login, conexion, crm=None) -> APIRouter:
                         except ivi.VistaInvalida as e:
                             raise iv.InformeInvalido(str(e))
                         marca = ivi.marca(d)
+                    elif tipo in AVANZADOS:
+                        try:
+                            d = iav.normalizar(crudo)
+                            iav.generar_docx(d, tipo)  # que no falle recién al bajar el Word
+                        except iav.AvanzadoInvalido as e:
+                            raise iv.InformeInvalido(str(e))
+                        marca = iav.marca(d)
                     else:
                         d = iv.normalizar_interno(crudo)
                         marca = iv.marca_interno(d)
@@ -202,6 +220,9 @@ def crear_router(verificar_login, conexion, crm=None) -> APIRouter:
             out["resumen"] = io_.resumen(d)
         if tipo == "vista":
             out["resumen"] = ivi.resumen(d)
+        if tipo in AVANZADOS:
+            out["resumen"] = iav.resumen(d)
+            out["word"] = f"/api/informes/{iid}/word"
         if tipo == "cliente":
             out.update(archivo=iv.nombre_archivo(d), referencia=d["encabezado"].get("referencia", ""))
         return out
@@ -353,13 +374,28 @@ def crear_router(verificar_login, conexion, crm=None) -> APIRouter:
             headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'"
         return Response(content=iv.generar_pdf(d), media_type="application/pdf", headers=headers)
 
+    @router.get("/api/informes/{iid}/word")
+    def word(iid: int, ver: bool = False, _: str = Depends(verificar_login)):
+        """El Word del informe avanzado (oposición o vista), con el formato del informe de Pame."""
+        with conexion() as conn:
+            with rcur(conn) as cur:
+                f = _informe(cur, iid)
+        if f["tipo"] not in AVANZADOS:
+            raise HTTPException(status_code=400, detail="Solo los informes avanzados de oposición y de vista tienen Word")
+        d = f["datos"]
+        nombre = iav.nombre_archivo(d, f["tipo"])
+        return Response(content=iav.generar_docx(d, f["tipo"]),
+                        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        headers={"Content-Disposition": f"{'inline' if ver else 'attachment'}; filename*=UTF-8''{quote(nombre)}"})
+
     @router.get("/api/informes/{iid}/json")
     def bajar_json(iid: int, _: str = Depends(verificar_login)):
         with conexion() as conn:
             with rcur(conn) as cur:
                 f = _informe(cur, iid)
         base = iv.nombre_archivo({"encabezado": {"marca_pretendida": f["marca"] or ""}}, "json")
-        nombre = base.replace("Informe_Preliminar_", {"interno": "Informe_IA_interno_", "oposicion": "Informe_Oposicion_IA_", "vista": "Informe_Vista_IA_"}.get(f["tipo"], "Informe_cliente_"))
+        nombre = base.replace("Informe_Preliminar_", {"interno": "Informe_IA_interno_", "oposicion": "Informe_Oposicion_IA_", "vista": "Informe_Vista_IA_",
+                                                       "oposicion_avanzado": "Informe_Oposicion_avanzado_", "vista_avanzado": "Informe_Vista_avanzado_"}.get(f["tipo"], "Informe_cliente_"))
         return Response(content=json.dumps(f["datos"], ensure_ascii=False, indent=2).encode("utf-8"),
                         media_type="application/json",
                         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nombre)}"})
@@ -388,6 +424,8 @@ def listar_informes(cur, cliente_id: int) -> list:
             f["resumen"] = io_.resumen(d)
         elif f["tipo"] == "vista":
             f["resumen"] = ivi.resumen(d)
+        elif f["tipo"] in AVANZADOS:
+            f["resumen"] = iav.resumen(d)
         else:
             enc = d.get("encabezado") or {}
             f["fecha_informe"] = enc.get("fecha") or enc.get("fecha_informe", "")
@@ -406,8 +444,9 @@ def _norm(s) -> str:
 
 def agrupar_informes(filas: list, q: str = "", falta: str = "", archivados: str = "todos") -> list:
     """Una entrada por dueño + marca + familia, con las versiones (la más nueva primero).
-    Familia «preliminar»: informe al cliente + IA interno. Familia «oposicion»: los Informes Oposición IA,
-    y familia «vista»: los Informes Vista IA, aparte porque son otros trámites. `falta`: "interno" o
+    Familia «preliminar»: informe al cliente + IA interno. Familia «oposicion»: los Informes Oposición IA y
+    los informes de oposición avanzados, y familia «vista»: los Informes Vista IA y los de vista avanzados,
+    aparte porque son otros trámites. `falta`: "interno" o
     "cliente" deja los preliminares a los que les falta ese; "leads" los de leads; "oposiciones" solo
     las oposiciones; "vistas" solo las vistas. `archivados`: "" deja afuera las marcas archivadas, "solo"
     deja solo esas y "todos" no filtra. Una marca está archivada cuando lo están todos sus informes: si
@@ -415,7 +454,7 @@ def agrupar_informes(filas: list, q: str = "", falta: str = "", archivados: str 
     grupos = {}
     for f in filas:  # vienen de la más nueva a la más vieja
         d = f.get("datos") or {}
-        familia = f["tipo"] if f["tipo"] in ("oposicion", "vista") else "preliminar"
+        familia = FAMILIA.get(f["tipo"], "preliminar")
         clave = (f.get("cliente_id") or "lead:" + (f.get("lead_clave") or ""), _norm(f.get("marca")), familia)
         g = grupos.get(clave)
         if g is None:
@@ -423,7 +462,8 @@ def agrupar_informes(filas: list, q: str = "", falta: str = "", archivados: str 
                                  "lead_clave": None if f.get("cliente_id") else f.get("lead_clave"),
                                  "lead_nombre": "" if f.get("cliente_id") else (f.get("lead_nombre") or ""),
                                  "marca": f.get("marca") or "", "ultimo": f["generado_en"], "referencia": "",
-                                 "familia": familia, "cliente": [], "interno": [], "oposicion": [], "vista": [], "texto": "",
+                                 "familia": familia, "cliente": [], "interno": [], "oposicion": [], "vista": [],
+                                 "oposicion_avanzado": [], "vista_avanzado": [], "texto": "",
                                  "ids": [], "archivado": True, "archivado_en": None, "archivado_por": ""}
         item = {"id": f["id"], "generado_en": f["generado_en"], "generado_por": f.get("generado_por") or "",
                 "c": f.get("compartir") or ""}
@@ -442,6 +482,9 @@ def agrupar_informes(filas: list, q: str = "", falta: str = "", archivados: str 
         elif f["tipo"] == "vista":
             item.update(ivi.resumen(d))
             g["texto"] += " " + " ".join(item["articulos"] + item["actas"])
+        elif f["tipo"] in AVANZADOS:
+            item.update(iav.resumen(d))
+            g["texto"] += " " + " ".join(item["oponentes"] + item["articulos"] + item["actas"])
         else:
             enc = d.get("encabezado") or {}
             item.update(referencia=enc.get("referencia", "") or "", fecha_informe=enc.get("fecha") or enc.get("fecha_informe", ""),
@@ -472,7 +515,8 @@ def agrupar_informes(filas: list, q: str = "", falta: str = "", archivados: str 
 
 
 # ── Vista previa para WhatsApp (y otros que muestran la tarjeta de un link) ──
-NOMBRE_PAGINA = {"interno": "Informe IA interno", "oposicion": "Informe Oposición IA", "vista": "Informe Vista IA"}
+NOMBRE_PAGINA = {"interno": "Informe IA interno", "oposicion": "Informe Oposición IA", "vista": "Informe Vista IA",
+                 "oposicion_avanzado": "Informe de oposición avanzado", "vista_avanzado": "Informe de vista avanzado"}
 
 
 def _fecha_ar(v) -> str:
@@ -527,6 +571,14 @@ def textos_vista_previa(f: dict, cliente_nombre: str = "") -> tuple:
         if r["vencimiento"]:
             a, m, dd = r["vencimiento"].split("-")
             partes.append(f"vence la vista el {dd}/{m}/{a}")
+    elif f["tipo"] in AVANZADOS:
+        r = iav.resumen(d)
+        if r["oponentes"]:
+            partes.append("vs. " + ", ".join(r["oponentes"]))
+        if r["articulos"]:
+            partes.append(", ".join(r["articulos"]))
+        if r["chances"]:
+            partes.append(f"chances {r['chances']}")
     fecha = _fecha_ar(f.get("generado_en"))
     if fecha:
         partes.append(f"cargado el {fecha}" + (f" por {f['generado_por']}" if f.get("generado_por") else ""))

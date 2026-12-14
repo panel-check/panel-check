@@ -1,0 +1,104 @@
+{
+  "tipo": "informe_oposicion_avanzado",
+  "version": 1,
+  "marca": "CAFE SALVA",
+  "titulo": "INFORME DE OPOSICIÓN MARCARIA",
+  "fecha_informe": "14/12/2026",
+  "cliente": "Salvador Carlos Luquez",
+  "resumen_panel": {
+    "actas": ["4801567"],
+    "oponentes": ["SANCHEZ ARANGUREN, ENDER ARGENIS"],
+    "chances": "bajas",
+    "vencimiento": "25/02/2027",
+    "camino": "Acordar con el oponente: limitar a cafetería al paso y café para llevar con logo diferenciado"
+  },
+  "secciones": [
+    {"titulo": "DATOS GENERALES", "bloques": [
+      {"dato": "Solicitud de marca", "valor": "CAFE SALVA"},
+      {"dato": "Fecha del informe", "valor": "14/12/2026"},
+      {"dato": "Cliente", "valor": "Salvador Carlos Luquez"},
+      {"dato": "Sitio web", "valor": ".-"},
+      {"dato": "Instagram / redes", "valor": ".-"},
+      {"dato": "Logo", "valor": ".-"}
+    ]},
+    {"titulo": "ACTIVIDAD", "bloques": [
+      "El emprendimiento es un café al paso que funciona en un puesto de diarios, en Quilmes.",
+      "Además de la cafetería, continúa vendiendo algunas revistas y diarios. Esta actividad no está incluida en las solicitudes presentadas.",
+      "A futuro, la idea es sumar algunas mesas al puesto y, más adelante, mudarse a un local propio."
+    ]},
+    {"titulo": "RESUMEN", "bloques": [
+      "La solicitud de **CAFE SALVA en clase 43** (cafetería, bar y restaurante) recibió una oposición del titular de **CAFÉ SALMA**."
+    ]},
+    {"titulo": "ESTADO DE LAS SOLICITUDES", "bloques": [
+      {"tabla": {"columnas": ["Acta", "Marca", "Clase", "Presentada", "Situación"], "filas": [
+        ["4800389", "CAFE SALVA", "30 (productos: café)", "02/10/2026", "Concedida"],
+        ["4801567", "CAFE SALVA", "43 (servicios gastronómicos)", "05/10/2026", "Con oposición"]
+      ]}},
+      "En clase 43: SERVICIOS DE BAR; SERVICIOS DE BARES DE TAPAS; SERVICIOS DE CAFETERÍA; SERVICIOS DE RESTAURANTES."
+    ]},
+    {"titulo": "LA OPOSICIÓN", "bloques": [
+      "Una oposición es el reclamo de un tercero que considera que la marca pedida se confunde con la suya.",
+      {"vinietas": [
+        "**Quién se opone:** SANCHEZ ARANGUREN, ENDER ARGENIS",
+        "**Su marca:** CAFÉ SALMA, Acta 4404471, Registro 3865628, clase 43.",
+        "**Servicios:** LIMITACION: BAR (SERVICIOS DE -); FACILITACIÓN DE INFORMACIÓN RELATIVA A LA PREPARACIÓN DE ALIMENTOS Y BEBIDAS; ORGANIZACIÓN DE RECEPCIONES DE BODA [ALIMENTACIÓN Y BEBIDA]; PREPARACIÓN DE ALIMENTOS; PREPARACIÓN DE ALIMENTOS Y BEBIDAS; PREPARACIÓN DE COMIDAS; PROVISIÓN DE ALIMENTOS Y BEBIDAS; RESTAURACIÓN [COMIDAS]; SERVICIO DE COMIDAS Y BEBIDAS EN RESTAURANTES Y BARES; SERVICIOS DE BAR Y RESTAURANTE; SERVICIOS DE CAFÉS-RESTAURANTES; SERVICIOS DE CAFETERÍA; SERVICIOS DE CATERING PARA EL SUMINISTRO DE ALIMENTOS; SERVICIOS DE CLUBES (PARA EL SUMINISTRO DE ALIMENTOS Y BEBIDAS); SERVICIOS DE COMIDA PARA LLEVAR; SERVICIOS DE HOSPITALIDAD [COMIDAS Y BEBIDAS]; SERVICIOS DE INFORMACIÓN, ASESORAMIENTO Y RESERVA PARA EL SUMINISTRO DE ALIMENTOS Y BEBIDAS; SERVICIOS DE RESTAURACIÓN [ALIMENTACIÓN]; SERVICIOS DE RESTAURACIÓN [ALIMENTOS Y BEBIDAS]; SUMINISTRO DE ALIMENTOS Y BEBIDAS.",
+        "**Antigüedad:** pedida el 06/09/2024, ya concedida y vigente hasta el 21/05/2036.",
+        "**Actividad:** hay una cafetería Salma Café en Acevedo 435, Villa Crespo (CABA)."
+      ]}
+    ]},
+    {"titulo": "ANÁLISIS", "bloques": [
+      {"subtitulo": "Factores de riesgo"},
+      {"vinietas": [
+        "**Proximidad gráfica y fonética:** se advierte una proximidad entre SALVA y SALMA, que difieren en una sola letra y tienen una pronunciación cercana.",
+        "**Elemento común descriptivo:** la palabra “café” describe el rubro, por lo que la comparación se concentra en SALVA y SALMA.",
+        "**Superposición de servicios:** los servicios solicitados en clase 43 (bar, bar de tapas, cafetería y restaurantes) ya están comprendidos en el registro de CAFÉ SALMA."
+      ]},
+      {"subtitulo": "Elementos de defensa"},
+      {"vinietas": [
+        "**Diferencia conceptual:** SALVA remite a Salvador, nombre propio del titular, como su forma abreviada. No es un término de fantasía, ya que en español también designa un saludo o descarga en señal de honor y es una forma del verbo “salvar”. Sin embargo, no describe el café ni los servicios gastronómicos, lo que favorece su distintividad. SALMA, en cambio, es un nombre femenino.",
+        "**Modalidad de explotación:** actualmente se trata de un café al paso en un puesto de diarios de Quilmes, frente a una cafetería en Villa Crespo. Es un elemento de contexto útil para negociar, pero no conviene convertirlo en una limitación de la solicitud, porque restringiría el crecimiento previsto del negocio."
+      ]},
+      {"aclaracion": "el registro marcario confiere protección en todo el territorio nacional. Por ello, la distancia entre los establecimientos puede aportar a una negociación, pero no constituye por sí sola una defensa."}
+    ]},
+    {"titulo": "CÓMO SIGUE EL TRÁMITE", "bloques": [
+      {"numerada": [
+        "**Negociación (3 meses):** desde la notificación de la oposición se puede buscar un acuerdo de coexistencia de marcas.",
+        "**Confirmación del oponente (15 días hábiles):** si no hay acuerdo, debe pagar un arancel para mantener su oposición.",
+        "**Nuestra respuesta (15 días hábiles, sin prórroga):** hay que pagar una tasa, contestar y presentar toda la prueba. **Si la tasa no se paga, la solicitud se deniega.**",
+        "**Resolución del INPI:** puede admitir la oposición, total o parcialmente, o rechazarla. La decisión puede apelarse ante la Justicia."
+      ]}
+    ]},
+    {"titulo": "OPCIONES", "bloques": [
+      {"tabla": {"columnas": ["Opción", "En qué consiste", "Ventajas", "Consideraciones"], "primera_columna_negrita": true, "filas": [
+        ["A. Acordar con el oponente", "**1.** Limitar la solicitud a cafetería al paso y café para llevar, con un logo bien diferenciado, a cambio del levantamiento de la oposición. **2.** Si no se acepta, ofrecer desistir de la marca denominativa y presentar una mixta. **3.** Otra alternativa: solicitar CAFÉ SALVA AL PASO, con el compromiso de que no formulen oposición.", "Esta alternativa permite resolver el conflicto dentro de la solicitud ya presentada.", "Limita la protección a la cafetería al paso. Las otras dos requieren una nueva solicitud y la conformidad del oponente."],
+        ["B. Defender la solicitud", "Contestar la oposición ante el INPI, presentar prueba y esperar la resolución.", "—", "Mayor costo y plazo, con un riesgo alto de resolución desfavorable."],
+        ["C. Cambiar la denominación", "Elegir una nueva marca y presentar otra solicitud.", "Reduce el conflicto si el nuevo nombre se diferencia.", "—"]
+      ]}}
+    ]},
+    {"titulo": "DIARIOS Y REVISTAS", "bloques": [
+      "Se recomienda proteger como marca el servicio de venta de diarios y revistas. Para ello, corresponde presentar una nueva solicitud en clase 35, previo informe de viabilidad marcaria."
+    ]},
+    {"titulo": "PREGUNTAS", "bloques": [
+      {"subtitulo": "Sobre el uso del nombre"},
+      {"vinietas": [
+        "¿Desde qué año usan CAFE SALVA?",
+        "¿Qué pruebas con fecha tienen: facturas, redes sociales, fotos del puesto, habilitación, publicidad?"
+      ]},
+      {"subtitulo": "Sobre el plan de negocios"},
+      {"vinietas": [
+        "¿Cuándo piensan sumar las mesitas y mudarse a un local propio?",
+        "¿Piensan abrir fuera de Quilmes, vender por internet o dar franquicias?",
+        "¿Les interesa ofrecer bar, tapas o comidas, o alcanza con cafetería?",
+        "¿Cómo piensan vender café u otros productos con la marca concedida en la clase 30?"
+      ]},
+      {"subtitulo": "Sobre la decisión"},
+      {"vinietas": [
+        "¿Aceptarían modificar el nombre?",
+        "¿Aceptarían usarlo siempre con un logo distintivo?"
+      ]}
+    ]}
+  ],
+  "notas_pame": [
+    "Ejemplo armado con el informe manual de Pame del 14/12/2026 (referencia del formato)."
+  ]
+}

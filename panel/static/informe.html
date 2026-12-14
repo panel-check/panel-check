@@ -104,6 +104,21 @@
   .gv-msg { padding: 10px 12px; background: #f3faf6; border: 1px solid #cfe9d9; border-radius: 8px; margin-bottom: 8px; white-space: pre-wrap; }
   .gv-pie { display: flex; justify-content: flex-end; gap: 8px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--borde); background: #fafbfc; }
   .gv-estado { margin-right: auto; font-size: 13px; color: var(--verde); }
+  /* Informes avanzados (oposición y vista): el documento como en el Word */
+  .av-notas { background: #fff8e6; border-color: #f0d48a; }
+  .av-hoja { background: white; border: 1px solid var(--borde); border-radius: 10px; padding: 34px 48px 40px; font-family: Arial, Helvetica, sans-serif; font-size: 13.5px; line-height: 1.55; color: #111; max-width: 820px; margin: 0 auto 14px; }
+  .av-hoja h1 { text-align: center; font-size: 19px; margin: 0 0 22px; }
+  .av-hoja h2 { font-size: 16px; font-weight: 400; margin: 22px 0 8px; }
+  .av-hoja p { margin: 0 0 6px; text-align: justify; }
+  .av-hoja .av-dato { text-align: left; margin-bottom: 3px; }
+  .av-hoja .av-sub { font-weight: 700; margin-top: 10px; }
+  .av-hoja ul, .av-hoja ol { margin: 4px 0 8px; padding-left: 26px; }
+  .av-hoja li { margin-bottom: 4px; text-align: justify; }
+  .av-hoja mark { background: #fff36b; }
+  .av-tabla { border-collapse: collapse; margin: 6px auto 10px; font-size: 12.5px; }
+  .av-tabla th, .av-tabla td { border: 1px solid #000; padding: 4px 7px; vertical-align: top; text-align: left; }
+  .av-tabla th { text-align: center; }
+  @media (max-width: 640px) { .av-hoja { padding: 20px 16px; } }
 </style>
 <script src="/static/sesion.js" defer></script>
 <script src="/static/menu.js?v=his1" defer></script>
@@ -146,6 +161,6 @@
 <script src="/static/followup.js?v=fu2"></script>
 <script src="/static/guion_vista.js?v=gv2"></script>
 <script src="/static/guion_oposicion.js?v=go1"></script>
-<script src="/static/informe.js?v=gv2"></script>
+<script src="/static/informe.js?v=av1"></script>
 </body>
 </html>
