@@ -392,6 +392,7 @@ function _asegurarModalOposicion() {
     <div class="modal-caja" onclick="event.stopPropagation()">
       <button type="button" class="modal-cerrar" onclick="cerrarModalOposicion()">&times;</button>
       <div id="modal-oposicion-contenido"></div>
+      <div class="mo-copiar"><button type="button" class="mo-copiar-btn" onclick="copiarModalOposicion(this)" title="Copia todo el texto del popup">📋 Copiar todo el texto</button></div>
     </div>
   `;
   div.addEventListener("click", cerrarModalOposicion); // click en el fondo, fuera de la caja
@@ -399,6 +400,15 @@ function _asegurarModalOposicion() {
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") cerrarModalOposicion();
   });
+}
+
+// Copiar todo el texto del popup de oposición / vista (14/12/2026), para pegarlo en un mail o en el informe.
+async function copiarModalOposicion(btn) {
+  const el = document.getElementById("modal-oposicion-contenido");
+  const texto = (el?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+  try { await navigator.clipboard.writeText(texto); }
+  catch (_) { const t = document.createElement("textarea"); t.value = texto; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
+  const antes = btn.textContent; btn.textContent = "✓ Copiado"; setTimeout(() => { btn.textContent = antes; }, 1500);
 }
 
 function cerrarModalOposicion() {

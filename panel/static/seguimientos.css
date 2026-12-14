@@ -523,3 +523,5 @@
 .sg-marca-chip:hover, .sg-marca-chip.activo { border-color: #4f46e5; background: #eef2ff; }
 .sg-marca-chip.nueva { border-style: dashed; color: #4338ca; font-weight: 600; }
 .sg-ver-opo { margin: -2px 0 10px; }
+
+#modal-oposicion { z-index: 1200; }   /* el popup de oposición / vista va encima de la ficha del trabajo (14/12/2026) */
