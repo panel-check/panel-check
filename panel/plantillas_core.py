@@ -380,6 +380,39 @@ Una vez que tengas definido con cuáles de las opciones deseás avanzar, te envi
 Además, te enviaremos el monto y los datos para la transferencia inicial del 50 %.
 
 Quedo atenta ante cualquier duda."""},
+    # 15/12/2026: mail con el que se manda el PDF del informe avanzado (oposición y vista).
+    {"clave": "panel:opo-envio-informe-avanzado", "servicio": "oposicion", "para_etapa": 4, "canal": "mail", "orden": 2.5,
+     "titulo": "Oposición: envío del informe avanzado",
+     "asunto": "Informe de Oposición Avanzado – [marca]",
+     "cuando": "Al mandar el PDF del informe avanzado de la oposición (el cliente ya pagó el informe). Adjuntar el PDF del informe.",
+     "cuerpo": """Estimado/a [nombre], buenos días:
+
+Te adjunto el Informe de Oposición Avanzado correspondiente a [la oposición recibida / las oposiciones recibidas] para la marca [marca] (clase [clase], acta [acta], [tipo]).
+
+Dentro del PDF, además del análisis del caso, vas a encontrar las distintas alternativas disponibles para avanzar. También incluimos algunas preguntas adicionales que necesitaremos que nos respondas en caso de que decidas seguir adelante.
+
+La idea es que puedas revisar el informe con tranquilidad y coordinemos una llamada o reunión virtual para despejar dudas y definir cómo continuamos.
+
+Quedamos a disposición.
+
+¡Saludos!"""},
+    {"clave": "panel:vista-envio-informe-avanzado", "servicio": "vista", "para_etapa": 4, "canal": "mail", "orden": 2.5,
+     "titulo": "Vista: envío del informe avanzado",
+     "asunto": "Informe de Vista Avanzado – [marca]",
+     "cuando": "Al mandar el PDF del informe avanzado de la vista de fondo (el cliente ya pagó el informe y mandó el formulario). Adjuntar el PDF del informe.",
+     "cuerpo": """Estimado/a [nombre], buenos días:
+
+Te adjunto el Informe de Vista Avanzado correspondiente a la vista de fondo que el INPI emitió sobre la marca [marca] (clase [clase], acta [acta], [tipo]).
+
+Dentro del PDF, además del análisis de las objeciones planteadas por el INPI, vas a encontrar las distintas alternativas disponibles para avanzar (contestar la vista, limitar los productos o servicios o, si conviene, presentar una nueva marca). También incluimos algunas preguntas adicionales que necesitaremos que nos respondas en caso de que decidas seguir adelante.
+
+Te recordamos que la vista tiene un plazo para contestarse, así que es importante que definamos los próximos pasos cuanto antes.
+
+La idea es que puedas revisar el informe con tranquilidad y coordinemos una llamada o reunión virtual para despejar dudas y definir cómo continuamos.
+
+Quedamos a disposición.
+
+¡Saludos!"""},
 ]
 
 
