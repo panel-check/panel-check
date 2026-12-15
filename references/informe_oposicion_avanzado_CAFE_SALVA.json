@@ -71,7 +71,7 @@
     {"titulo": "OPCIONES", "bloques": [
       {"tabla": {"columnas": ["Opción", "En qué consiste", "Ventajas", "Consideraciones"], "primera_columna_negrita": true, "filas": [
         ["A. Acordar con el oponente", "**1.** Limitar la solicitud a cafetería al paso y café para llevar, con un logo bien diferenciado, a cambio del levantamiento de la oposición. **2.** Si no se acepta, ofrecer desistir de la marca denominativa y presentar una mixta. **3.** Otra alternativa: solicitar CAFÉ SALVA AL PASO, con el compromiso de que no formulen oposición.", "Esta alternativa permite resolver el conflicto dentro de la solicitud ya presentada.", "Limita la protección a la cafetería al paso. Las otras dos requieren una nueva solicitud y la conformidad del oponente."],
-        ["B. Defender la solicitud", "Contestar la oposición ante el INPI, presentar prueba y esperar la resolución.", "—", "Mayor costo y plazo, con un riesgo alto de resolución desfavorable."],
+        ["B. Defender la solicitud", "Contestar la oposición ante el INPI, presentar prueba y esperar la resolución.", "—", "Mayor costo y plazo. La decisión queda en manos del INPI."],
         ["C. Cambiar la denominación", "Elegir una nueva marca y presentar otra solicitud.", "Reduce el conflicto si el nuevo nombre se diferencia.", "—"]
       ]}}
     ]},

@@ -2,6 +2,7 @@
 resumen para las listas, Word y cómo se agrupan en Más → Informes.
 Correr: python3 -m unittest scripts/test_informes_avanzado.py"""
 
+import base64
 import copy
 import datetime as dt
 import io
@@ -61,6 +62,37 @@ class TestAvanzado(unittest.TestCase):
         doc = Document(io.BytesIO(iav.generar_docx(d, "vista_avanzado")))
         self.assertEqual(doc.paragraphs[0].text, "INFORME DE VISTA MARCARIA")
         self.assertEqual(doc.paragraphs[1].text, "1.  DATOS GENERALES")  # no repite el número que traía
+
+    def test_logo_en_el_word(self):
+        from PIL import Image
+        from docx import Document
+        buf = io.BytesIO()
+        Image.new("RGB", (120, 60), (200, 30, 30)).save(buf, "JPEG")
+        uri = "data:image/jpg;base64," + base64.b64encode(buf.getvalue()).decode()  # el INPI lo manda como image/jpg
+        d = copy.deepcopy(CAFE)
+        d["secciones"][0]["bloques"].append({"dato": "Logo", "valor": "", "imagen": uri})
+        d["secciones"][4]["bloques"].append({"imagen": uri, "pie": "Logo de SALMA (acta 4156369)", "ancho_cm": 3})
+        d = iav.normalizar(d)
+        doc = Document(io.BytesIO(iav.generar_docx(d, "oposicion_avanzado")))
+        self.assertEqual(len(doc.inline_shapes), 2)
+        self.assertIn("Logo de SALMA (acta 4156369)", [p.text for p in doc.paragraphs])
+        self.assertEqual(iav.resumen(d)["pendientes"], 0)
+        with self.assertRaises(iav.AvanzadoInvalido):
+            iav.normalizar({"tipo": "informe_oposicion_avanzado", "marca": "X",
+                            "secciones": [{"titulo": "A", "bloques": [{"imagen": "https://inpi/logo.png"}]}]})
+
+    def test_sin_probabilidades(self):
+        for frase in ["Las chances son bajas.", "Hay una probabilidad baja de éxito.", "Éxito estimado: 30 %.",
+                      "Es probable que el INPI admita la oposición.", "Mayor costo, con un riesgo alto de resolución desfavorable."]:
+            d = {"tipo": "informe_oposicion_avanzado", "marca": "X", "resumen_panel": {"chances": "bajas"},
+                 "secciones": [{"titulo": "OPCIONES", "bloques": [{"vinietas": [frase]}]}]}
+            with self.assertRaises(iav.AvanzadoInvalido, msg=frase) as e:
+                iav.normalizar(d)
+            self.assertIn("probabilidades", str(e.exception))
+        ok = {"tipo": "informe_oposicion_avanzado", "marca": "X", "resumen_panel": {"chances": "bajas"},
+              "notas_pame": ["Chances internas: bajas."],
+              "secciones": [{"titulo": "ANÁLISIS", "bloques": [{"subtitulo": "Factores de riesgo"}, "Hay riesgo de confusión por la proximidad fonética."]}]}
+        iav.normalizar(ok)  # el título «Factores de riesgo», el riesgo de confusión y las notas internas sí pueden ir
 
     def test_errores(self):
         casos = [

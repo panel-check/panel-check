@@ -392,6 +392,10 @@
     const bloque = b => {
       if (typeof b === "string") return `<p>${rico(b)}</p>`;
       if (!b || typeof b !== "object") return "";
+      const img = (uri, ancho, izq) => /^data:image\/(png|jpe?g|gif);base64,/i.test(String(uri || ""))
+        ? `<img class="av-img" src="${esc(uri)}" alt="logo" style="width:${Math.min(Math.max(Number(ancho) || 4, 1), 15) * 0.98}cm;${izq ? "display:block;margin:4px 0 8px" : ""}">` : "";
+      if ("dato" in b && b.imagen) return `<p class="av-dato">${rico(String(b.dato).replace(/:\s*$/, ""))}: ${rico(b.valor || "")}</p>${img(b.imagen, b.ancho_cm || 3.5, true)}`;
+      if ("imagen" in b) return `<figure class="av-fig">${img(b.imagen, b.ancho_cm || 4)}${b.pie ? `<figcaption>${rico(b.pie)}</figcaption>` : ""}</figure>`;
       if ("dato" in b) return `<p class="av-dato">${rico(String(b.dato).replace(/:\s*$/, ""))}: ${rico(b.valor || ".-")}</p>`;
       if ("subtitulo" in b) return `<p class="av-sub">${rico(b.subtitulo)}</p>`;
       if ("vinietas" in b) return `<ul>${(b.vinietas || []).map(x => `<li>${rico(x)}</li>`).join("")}</ul>`;

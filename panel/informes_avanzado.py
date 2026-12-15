@@ -31,15 +31,26 @@ Esquema (versión 1). Todos los textos en español; las fechas como «DD/MM/AAAA
       {"tabla": {"columnas": ["Acta", "Marca", "Clase", "Presentada", "Situación"],
                  "filas": [["4800389", "CAFE SALVA", "30 (productos: café)", "02/10/2026", "Concedida"]],
                  "primera_columna_negrita": false}},
-      {"aclaracion": "el registro marcario confiere protección en todo el territorio nacional …"}
+      {"aclaracion": "el registro marcario confiere protección en todo el territorio nacional …"},
+      {"imagen": "data:image/jpeg;base64,…", "pie": "Logo de SALMA (acta 4156369)", "ancho_cm": 4}
     ]}
   ],
   "notas_pame": ["..."],                       # solo en el panel: no van al Word
   "firma": {"nombre": "...", "lineas": ["..."]}  # opcional: el informe de Pame no lleva firma
 }
 Los textos pendientes van como «[completar …]» o «[verificar …]»: el panel los cuenta y el Word los resalta.
+
+Logos (15/12/2026): las marcas mixtas llevan su logo, sacado del INPI (en /MarcasConsultas/Resultado viene
+como <img src="data:image/jpg;base64,…"> dentro de div#logo). Va como bloque {"imagen": "<data URI>", "pie",
+"ancho_cm"} o en el dato «Logo»: {"dato": "Logo", "valor": "", "imagen": "<data URI>"}. PNG, JPG o GIF, hasta 2 MB.
+
+Probabilidades (15/12/2026): el informe es para el cliente y nunca lleva chances, probabilidades ni
+porcentajes de éxito. Las chances solo van en resumen_panel (para las listas internas, no salen en el Word);
+si aparecen en las secciones, el panel no lo guarda.
 """
 
+import base64
+import binascii
 import datetime as _dt
 import io
 import os
@@ -83,7 +94,42 @@ def nivel_chances(v) -> str:
     return t if t in NIVELES else ""
 
 
-BLOQUES = ("dato", "subtitulo", "vinietas", "numerada", "tabla", "aclaracion", "texto")
+BLOQUES = ("dato", "subtitulo", "vinietas", "numerada", "tabla", "aclaracion", "texto", "imagen")
+IMAGEN = re.compile(r"^data:image/(png|jpe?g|gif);base64,([A-Za-z0-9+/=\s]+)$", re.I)
+IMAGEN_MAX = 2 * 1024 * 1024
+# Lo que no puede aparecer en el texto que va al cliente: chances, probabilidades ni porcentajes.
+PROBABILIDAD = re.compile(r"\bchances?\b|\bprobabilidad(?:es)?\b|\bposibilidades? de (?:éxito|exito|ganar|prosperar)|"
+                          r"\d+(?:[.,]\d+)?\s*%|\bpor ciento\b|\b(?:im)?probables?\b|"
+                          r"\briesgo (?:muy )?(?:alto|bajo|medio|elevado|considerable|importante) de "
+                          r"(?:resoluci|rechaz|deneg|perder|que)", re.I)
+
+
+def imagen_bytes(uri: str) -> bytes:
+    """Los bytes de una imagen data URI (PNG, JPG o GIF); AvanzadoInvalido si no sirve."""
+    m = IMAGEN.match(str(uri or "").strip())
+    if not m:
+        raise AvanzadoInvalido("La imagen tiene que ser un data URI PNG, JPG o GIF («data:image/jpeg;base64,…»).")
+    try:
+        datos = base64.b64decode(re.sub(r"\s+", "", m.group(2)), validate=True)
+    except (binascii.Error, ValueError):
+        raise AvanzadoInvalido("La imagen no se pudo decodificar (base64 inválido).")
+    if not datos or len(datos) > IMAGEN_MAX:
+        raise AvanzadoInvalido("La imagen está vacía o pesa más de 2 MB.")
+    return datos
+
+
+def _textos(v):
+    """Todo el texto de las secciones (sin las imágenes), para los controles."""
+    if isinstance(v, str):
+        if not v.startswith("data:image/"):
+            yield v
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            if k != "imagen":
+                yield from _textos(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _textos(x)
 
 
 def _control_bloque(b, donde: str):
@@ -105,6 +151,11 @@ def _control_bloque(b, donde: str):
         filas = t.get("filas") or []
         if not isinstance(filas, list) or any(not isinstance(f, list) or len(f) != len(t["columnas"]) for f in filas):
             raise AvanzadoInvalido(f"{donde}: cada fila de la tabla tiene que tener {len(t['columnas'])} celdas, como las columnas.")
+    if "imagen" in b:
+        try:
+            imagen_bytes(b["imagen"])
+        except AvanzadoInvalido as e:
+            raise AvanzadoInvalido(f"{donde}: {e}")
 
 
 def normalizar(d: dict) -> dict:
@@ -138,6 +189,11 @@ def normalizar(d: dict) -> dict:
     notas = d.get("notas_pame")
     if isinstance(notas, str):
         d["notas_pame"] = [notas]
+    for t in _textos(secs):
+        m = PROBABILIDAD.search(t)
+        if m:
+            raise AvanzadoInvalido(f"El informe es para el cliente y no puede hablar de probabilidades: sacar «{m.group(0)}» "
+                                   f"(en «{_txt(t, 90)}»). Las chances van solo en resumen_panel.")
     if "[FIRMA]" in str(d):
         raise AvanzadoInvalido("Quedó «[FIRMA]» en el JSON.")
     d.setdefault("version", 1)
@@ -199,7 +255,7 @@ def generar_docx(d: dict, tipo: str) -> bytes:
     from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
-    from docx.shared import Pt, RGBColor
+    from docx.shared import Cm, Pt, RGBColor
 
     doc = Document(PLANTILLA)
     body = doc.element.body
@@ -277,6 +333,22 @@ def generar_docx(d: dict, tipo: str) -> bytes:
                 runs(p, celda, bold=(i == 0 or (j == 0 and t.get("primera_columna_negrita"))), size=9)
         parrafo(despues=4)
 
+    def imagen(uri, ancho_cm, pie=None, centrar=True, sangria=None):
+        try:
+            ancho = max(1.0, min(float(ancho_cm), 15.0))
+        except (TypeError, ValueError):
+            ancho = 4.0
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER if centrar else WD_ALIGN_PARAGRAPH.LEFT
+        p.paragraph_format.space_after = Pt(2 if pie else 8)
+        p.add_run().add_picture(io.BytesIO(imagen_bytes(uri)), width=Cm(ancho))
+        if pie:
+            q = parrafo(pie, justificar=False, despues=8)
+            q.alignment = WD_ALIGN_PARAGRAPH.CENTER if centrar else WD_ALIGN_PARAGRAPH.LEFT
+            for r in q.runs:
+                r.font.size = Pt(8.5)
+                r.italic = True
+
     # Título
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -292,8 +364,13 @@ def generar_docx(d: dict, tipo: str) -> bytes:
         for b in s.get("bloques") or []:
             if isinstance(b, str):
                 parrafo(b)
+            elif "dato" in b and b.get("imagen"):
+                q = parrafo(f"{_txt(b['dato']).rstrip(':')}: {b.get('valor') or ''}", justificar=False, despues=3)
+                imagen(b["imagen"], b.get("ancho_cm") or 3.5, centrar=False, sangria=0)
             elif "dato" in b:
                 parrafo(f"{_txt(b['dato']).rstrip(':')}: {b.get('valor') or '.-'}", justificar=False, despues=3)
+            elif "imagen" in b:
+                imagen(b["imagen"], b.get("ancho_cm") or 4, pie=b.get("pie"))
             elif "subtitulo" in b:
                 q = parrafo(b["subtitulo"], bold=True, antes=6, despues=3, justificar=False)
                 q.paragraph_format.keep_with_next = True
