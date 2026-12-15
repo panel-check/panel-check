@@ -94,6 +94,34 @@ class TestAvanzado(unittest.TestCase):
               "secciones": [{"titulo": "ANÁLISIS", "bloques": [{"subtitulo": "Factores de riesgo"}, "Hay riesgo de confusión por la proximidad fonética."]}]}
         iav.normalizar(ok)  # el título «Factores de riesgo», el riesgo de confusión y las notas internas sí pueden ir
 
+    def test_opciones_con_probabilidad(self):
+        from docx import Document
+        ops = {"opciones": [
+            {"opcion": "A. Acuerdo de coexistencia", "consiste": "Convivir con logo distinto.", "ventajas": "Mantiene el nombre.",
+             "consideraciones": "Requiere la conformidad del oponente.",
+             "probabilidad": {"nivel": "Media", "porcentaje": "40 – 60%", "fundamento": "El cliente solo vende café al paso y la protección de CAFÉ SALMA cubre restauración y catering."}},
+            {"opcion": "C. Cambiar la denominación", "consiste": "Nueva marca."}]}
+        d = iav.normalizar({"tipo": "informe_oposicion_avanzado", "marca": "X", "secciones": [{"titulo": "OPCIONES", "bloques": [ops]}]})
+        pr = d["secciones"][0]["bloques"][0]["opciones"][0]["probabilidad"]
+        self.assertEqual((pr["nivel"], pr["porcentaje"]), ("media", "40-60 %"))
+        doc = Document(io.BytesIO(iav.generar_docx(d, "oposicion_avanzado")))
+        t = doc.tables[0]
+        self.assertEqual(t.cell(0, 4).text, "Probabilidad")
+        self.assertTrue(t.cell(1, 4).text.startswith("Media (40-60 %)"))
+        self.assertEqual(t.cell(2, 4).text, "—")
+        malos = [({"nivel": "regular", "porcentaje": "50 %", "fundamento": "x" * 30}, "nivel"),
+                 ({"nivel": "alta", "porcentaje": "150 %", "fundamento": "x" * 30}, "porcentaje"),
+                 ({"nivel": "alta", "porcentaje": "70 %", "fundamento": "porque sí"}, "fundamento")]
+        for pr, msj in malos:
+            o = copy.deepcopy(ops); o["opciones"][0]["probabilidad"] = pr
+            with self.assertRaises(iav.AvanzadoInvalido) as e:
+                iav.normalizar({"tipo": "informe_oposicion_avanzado", "marca": "X", "secciones": [{"titulo": "OPCIONES", "bloques": [o]}]})
+            self.assertIn(msj, str(e.exception))
+        # fuera de la probabilidad de una opción, sigue sin poder hablarse de probabilidades
+        o = copy.deepcopy(ops); o["opciones"][0]["consideraciones"] = "Es probable que acepten."
+        with self.assertRaises(iav.AvanzadoInvalido):
+            iav.normalizar({"tipo": "informe_oposicion_avanzado", "marca": "X", "secciones": [{"titulo": "OPCIONES", "bloques": [o]}]})
+
     def test_errores(self):
         casos = [
             ({"tipo": "informe_oposicion_ia"}, "No es un informe avanzado"),
