@@ -402,6 +402,13 @@
       if ("numerada" in b) return `<ol>${(b.numerada || []).map(x => `<li>${rico(x)}</li>`).join("")}</ol>`;
       if ("aclaracion" in b) return `<p><strong>Aclaración:</strong> ${rico(b.aclaracion)}</p>`;
       if ("texto" in b) return `<p>${rico(b.texto)}</p>`;
+      if ("opciones" in b) {
+        const col = { "muy baja": "mal", baja: "mal", media: "aviso", alta: "ok", "muy alta": "ok" };
+        return `<div style="overflow-x:auto"><table class="av-tabla"><thead><tr>${["Opción", "En qué consiste", "Ventajas", "Consideraciones", "Probabilidad"].map(c => `<th>${c}</th>`).join("")}</tr></thead>
+          <tbody>${(b.opciones || []).map(o => { const p = o.probabilidad || {};
+            return `<tr><td><strong>${rico(o.opcion)}</strong></td><td>${rico(o.consiste)}</td><td>${rico(o.ventajas || "—")}</td><td>${rico(o.consideraciones || "—")}</td>
+              <td>${p.nivel ? `<strong class="op-ch ${col[p.nivel] || ""}">${esc(p.nivel.charAt(0).toUpperCase() + p.nivel.slice(1))} (${esc(p.porcentaje || "")})</strong><br>${rico(p.fundamento || "")}` : "—"}</td></tr>`; }).join("")}</tbody></table></div>`;
+      }
       if ("tabla" in b) {
         const t = Array.isArray(b.tabla) ? { columnas: b.tabla[0] || [], filas: b.tabla.slice(1) } : (b.tabla || {});
         return `<div style="overflow-x:auto"><table class="av-tabla"><thead><tr>${(t.columnas || []).map(c => `<th>${rico(c)}</th>`).join("")}</tr></thead>

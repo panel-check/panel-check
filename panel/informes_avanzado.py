@@ -44,9 +44,16 @@ Logos (15/12/2026): las marcas mixtas llevan su logo, sacado del INPI (en /Marca
 como <img src="data:image/jpg;base64,…"> dentro de div#logo). Va como bloque {"imagen": "<data URI>", "pie",
 "ancho_cm"} o en el dato «Logo»: {"dato": "Logo", "valor": "", "imagen": "<data URI>"}. PNG, JPG o GIF, hasta 2 MB.
 
-Probabilidades (15/12/2026): el informe es para el cliente y nunca lleva chances, probabilidades ni
-porcentajes de éxito. Las chances solo van en resumen_panel (para las listas internas, no salen en el Word);
-si aparecen en las secciones, el panel no lo guarda.
+Probabilidades (15/12/2026): el texto del informe no habla de chances, probabilidades ni porcentajes; si
+aparecen en las secciones, el panel no lo guarda. La única excepción es el bloque «opciones» (pedido de KOM,
+15/12/2026): cada opción de salida (acuerdo de coexistencia, carta compromiso, limitación de la solicitud…)
+lleva su probabilidad, con nivel, porcentaje y fundamento, sacada de las protecciones textuales de las actas
+del oponente y de la actividad real del cliente (formulario y web). Sale en el Word como última columna:
+  {"opciones": [{"opcion": "A. Acuerdo de coexistencia", "consiste": "…", "ventajas": "…",
+                 "consideraciones": "…",
+                 "probabilidad": {"nivel": "media", "porcentaje": "40-60 %", "fundamento": "…"}}]}
+La probabilidad es opcional por opción (por ejemplo, cambiar de nombre no la lleva). Las chances generales
+siguen yendo solo en resumen_panel (para las listas internas, no salen en el Word).
 """
 
 import base64
@@ -94,7 +101,10 @@ def nivel_chances(v) -> str:
     return t if t in NIVELES else ""
 
 
-BLOQUES = ("dato", "subtitulo", "vinietas", "numerada", "tabla", "aclaracion", "texto", "imagen")
+BLOQUES = ("dato", "subtitulo", "vinietas", "numerada", "tabla", "aclaracion", "texto", "imagen", "opciones")
+NIVELES_OPCION = ["muy baja", "baja", "media", "alta", "muy alta"]
+PORCENTAJE = re.compile(r"^\d{1,3}(?:\s*[-–]\s*\d{1,3})?\s*%$")
+COLUMNAS_OPCIONES = ["Opción", "En qué consiste", "Ventajas", "Consideraciones", "Probabilidad"]
 IMAGEN = re.compile(r"^data:image/(png|jpe?g|gif);base64,([A-Za-z0-9+/=\s]+)$", re.I)
 IMAGEN_MAX = 2 * 1024 * 1024
 # Lo que no puede aparecer en el texto que va al cliente: chances, probabilidades ni porcentajes.
@@ -125,7 +135,7 @@ def _textos(v):
             yield v
     elif isinstance(v, dict):
         for k, x in v.items():
-            if k != "imagen":
+            if k not in ("imagen", "probabilidad"):  # la probabilidad de cada opción es la excepción permitida
                 yield from _textos(x)
     elif isinstance(v, list):
         for x in v:
@@ -151,6 +161,31 @@ def _control_bloque(b, donde: str):
         filas = t.get("filas") or []
         if not isinstance(filas, list) or any(not isinstance(f, list) or len(f) != len(t["columnas"]) for f in filas):
             raise AvanzadoInvalido(f"{donde}: cada fila de la tabla tiene que tener {len(t['columnas'])} celdas, como las columnas.")
+    if "opciones" in b:
+        ops = b["opciones"]
+        if not isinstance(ops, list) or not ops:
+            raise AvanzadoInvalido(f"{donde}: «opciones» tiene que ser una lista con al menos una opción.")
+        for k, o in enumerate(ops, 1):
+            if not isinstance(o, dict) or not _txt(o.get("opcion")) or not _txt(o.get("consiste")):
+                raise AvanzadoInvalido(f"{donde}: la opción {k} necesita «opcion» y «consiste».")
+            pr = o.get("probabilidad")
+            if pr in (None, "", {}):
+                continue
+            if not isinstance(pr, dict):
+                raise AvanzadoInvalido(f"{donde}: la probabilidad de la opción {k} tiene que ser un objeto con nivel, porcentaje y fundamento.")
+            nivel = _txt(pr.get("nivel"), 30).lower()
+            if nivel not in NIVELES_OPCION:
+                raise AvanzadoInvalido(f"{donde}: el nivel de la opción {k} tiene que ser uno de: {', '.join(NIVELES_OPCION)}.")
+            pr["nivel"] = nivel
+            pc = _txt(pr.get("porcentaje"), 20).replace("–", "-")
+            if pc and not pc.endswith("%"):
+                pc += " %"
+            pc = re.sub(r"\s*%$", " %", re.sub(r"\s*-\s*", "-", pc))
+            if not PORCENTAJE.match(pc) or any(int(n) > 100 for n in re.findall(r"\d+", pc)):
+                raise AvanzadoInvalido(f"{donde}: el porcentaje de la opción {k} tiene que ser como «60 %» o «40-60 %».")
+            pr["porcentaje"] = pc
+            if len(_txt(pr.get("fundamento"))) < 20:
+                raise AvanzadoInvalido(f"{donde}: la probabilidad de la opción {k} necesita un «fundamento» (qué actas, protecciones y actividad real la sostienen).")
     if "imagen" in b:
         try:
             imagen_bytes(b["imagen"])
@@ -192,8 +227,9 @@ def normalizar(d: dict) -> dict:
     for t in _textos(secs):
         m = PROBABILIDAD.search(t)
         if m:
-            raise AvanzadoInvalido(f"El informe es para el cliente y no puede hablar de probabilidades: sacar «{m.group(0)}» "
-                                   f"(en «{_txt(t, 90)}»). Las chances van solo en resumen_panel.")
+            raise AvanzadoInvalido(f"El texto del informe no puede hablar de probabilidades: sacar «{m.group(0)}» "
+                                   f"(en «{_txt(t, 90)}»). Solo van en la «probabilidad» de cada opción del bloque "
+                                   f"«opciones»; las chances generales, en resumen_panel.")
     if "[FIRMA]" in str(d):
         raise AvanzadoInvalido("Quedó «[FIRMA]» en el JSON.")
     d.setdefault("version", 1)
@@ -331,6 +367,12 @@ def generar_docx(d: dict, tipo: str) -> bytes:
                 if i == 0:
                     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 runs(p, celda, bold=(i == 0 or (j == 0 and t.get("primera_columna_negrita"))), size=9)
+        anchos = t.get("anchos_cm")
+        if isinstance(anchos, list) and len(anchos) == len(cols):
+            tb.autofit = False
+            for j, w in enumerate(anchos):
+                for c in tb.columns[j].cells:
+                    c.width = Cm(float(w))
         parrafo(despues=4)
 
     def imagen(uri, ancho_cm, pie=None, centrar=True, sangria=None):
@@ -380,6 +422,15 @@ def generar_docx(d: dict, tipo: str) -> bytes:
             elif "numerada" in b:
                 for k, x in enumerate(b["numerada"], 1):
                     item(f"{k}.", x)
+            elif "opciones" in b:
+                filas = []
+                for o in b["opciones"]:
+                    pr = o.get("probabilidad") or {}
+                    celda = (f"**{pr['nivel'].capitalize()} ({pr['porcentaje']})**\n{pr.get('fundamento', '')}"
+                             if pr.get("nivel") else "—")
+                    filas.append([o["opcion"], o["consiste"], o.get("ventajas") or "—", o.get("consideraciones") or "—", celda])
+                tabla({"columnas": COLUMNAS_OPCIONES, "filas": filas, "primera_columna_negrita": True,
+                       "anchos_cm": [2.6, 4.3, 2.9, 2.9, 4.3]})
             elif "tabla" in b:
                 tabla(b["tabla"])
             elif "aclaracion" in b:
