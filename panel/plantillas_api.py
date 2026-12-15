@@ -105,7 +105,12 @@ def crear_router(verificar_login, conexion):
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="No existe esa plantilla")
             conn.commit()
-        return {"ok": True}
+        # Se relee en otra conexión, para devolver lo que de verdad quedó guardado (el editor lo compara).
+        with conexion() as conn, rcur(conn) as cur:
+            cur.execute("SELECT * FROM plantillas WHERE id = %s", (pid,))
+            fila = cur.fetchone()
+        print(f"[plantillas] {usuario} editó la plantilla {pid} ({', '.join(campos)})")
+        return {"ok": True, "plantilla": fila}
 
     @router.delete("/api/plantillas/{pid}")
     def borrar(pid: int, _: str = Depends(verificar_login)):
