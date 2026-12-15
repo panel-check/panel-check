@@ -16,6 +16,9 @@ Cómo funciona ahora:
     solo el SHA-256 del token: aunque alguien leyera la tabla, no podría usar
     esas sesiones. "Cerrar sesión" borra la fila, así que la cookie deja de
     servir al instante (también se pueden cerrar las demás sesiones abiertas).
+    Cada usuario puede tener hasta 3 sesiones abiertas a la vez (ej. compu,
+    celular y el navegador de Claude): al entrar en un 4º dispositivo se cierra
+    sola la sesión usada hace más tiempo.
   - intentos_login: registro de ingresos (buenos y fallidos). Con 5 claves
     mal en 15 minutos para un mismo usuario, o 20 desde una misma IP, se
     bloquea el login por un rato (frena a quien prueba claves a lo bruto).
@@ -48,6 +51,7 @@ COOKIE = "panel_sesion"
 DURACION_RECORDAR = timedelta(days=30)   # con "Mantener la sesión iniciada"
 DURACION_NORMAL = timedelta(hours=12)    # sin tildarlo (y la cookie muere al cerrar el navegador)
 INACTIVIDAD_MAX = timedelta(days=14)     # sesión sin uso por más de esto -> se cierra
+MAX_SESIONES_POR_USUARIO = 3             # ej. compu, celular y el navegador de Claude a la vez
 
 VENTANA_INTENTOS = timedelta(minutes=15)
 MAX_FALLOS_USUARIO = 5
@@ -327,16 +331,40 @@ def intentar_login(cur, usuario: str, clave: str, ip: str) -> tuple:
     return fila, None
 
 
+def limitar_sesiones(cur, usuario: str, conservar: str, maximo: int = MAX_SESIONES_POR_USUARIO) -> int:
+    """Deja al usuario con `maximo` sesiones abiertas como mucho: borra las
+    vencidas y, si siguen sobrando, las usadas hace más tiempo. Nunca borra la
+    sesión `conservar` (la que se acaba de crear). Devuelve cuántas cerró."""
+    cur.execute(
+        "DELETE FROM sesiones_panel WHERE usuario = %s AND (expira_en < now() OR ultima_actividad < now() - %s)",
+        (usuario, INACTIVIDAD_MAX),
+    )
+    cerradas = max(cur.rowcount or 0, 0)
+    cur.execute(
+        """DELETE FROM sesiones_panel WHERE token_hash IN (
+               SELECT token_hash FROM sesiones_panel
+               WHERE usuario = %s AND token_hash <> %s
+               ORDER BY ultima_actividad DESC, creada_en DESC
+               OFFSET %s)""",
+        (usuario, conservar, max(maximo - 1, 0)),
+    )
+    return cerradas + max(cur.rowcount or 0, 0)
+
+
 def crear_sesion(cur, usuario: str, recordar: bool, request: Request) -> tuple:
-    """Devuelve (token, max_age_segundos | None)."""
+    """Devuelve (token, max_age_segundos | None). Si con esta el usuario pasa
+    de MAX_SESIONES_POR_USUARIO, se cierra la sesión usada hace más tiempo."""
     token = secrets.token_urlsafe(32)
+    th = _hash_token(token)
     duracion = DURACION_RECORDAR if recordar else DURACION_NORMAL
     cur.execute(
         """INSERT INTO sesiones_panel (token_hash, usuario, expira_en, recordar, ip, dispositivo)
            VALUES (%s, %s, now() + %s, %s, %s, %s)""",
-        (_hash_token(token), usuario, duracion, recordar, ip_cliente(request),
+        (th, usuario, duracion, recordar, ip_cliente(request),
          (request.headers.get("user-agent") or "")[:300]),
     )
+    if limitar_sesiones(cur, usuario, th):
+        olvidar_cache(usuario)
     return token, (int(duracion.total_seconds()) if recordar else None)
 
 

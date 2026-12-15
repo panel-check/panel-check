@@ -173,6 +173,7 @@ def instalar(app, conexion):
                     return JSONResponse({"detail": error}, status_code=codigo)
                 token, max_age = auth.crear_sesion(cur, fila[0], body.recordar, request)
             conn.commit()
+        auth.olvidar_cache(fila[0])  # por si se cerró la sesión más vieja (tope de sesiones)
         r = JSONResponse({"ok": True, "usuario": fila[0], "debe_cambiar_clave": fila[4]})
         auth.poner_cookie(r, request, token, max_age)
         return r
