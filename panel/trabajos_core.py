@@ -50,9 +50,11 @@ SERVICIOS = [
                 "Desistimiento resuelto"]},
     # Registro (19/11/2026): hasta «Informe enviado» se marca a mano; desde «Marca publicada» la etapa
     # avanza sola con lo que el seguimiento diario de la cartera lee del INPI (ver etapa_registro).
+    # «Marca presentada» (16/12/2026): entre «Informe enviado» y «Marca publicada», se marca a mano al
+    # presentar la solicitud (antes de que el INPI la muestre).
     {"id": "registro", "nombre": "Registro de marca", "corto": "Registro", "color": "#2563eb",
-     "plazo": None, "auto_desde": 4,
-     "etapas": ["Seña pagada", "Formulario y poder", "Informe enviado", "Marca publicada", "Marca en boletín",
+     "plazo": None, "auto_desde": 5,
+     "etapas": ["Seña pagada", "Formulario y poder", "Informe enviado", "Marca presentada", "Marca publicada", "Marca en boletín",
                 "Marca en proyecto de resolución", "Concedida"]},
     # Informe avanzado (30/11/2026): antes de que contraten la respuesta de vista o la negociación de la oposición,
     # un informe pago que analiza el caso: ¿conviene responder la vista / negociar la oposición, o registrar una
@@ -636,7 +638,8 @@ CARGA_INICIAL = [
 
 # ── Etapas del registro según el INPI ───────────────────────────────────────
 # Número de etapa de Registro de marca (1 = «Seña pagada»).
-ETAPA_REG_PUBLICADA, ETAPA_REG_BOLETIN, ETAPA_REG_RESOLUCION, ETAPA_REG_CONCEDIDA = 4, 5, 6, 7
+ETAPA_REG_PRESENTADA = 4   # a mano (16/12/2026)
+ETAPA_REG_PUBLICADA, ETAPA_REG_BOLETIN, ETAPA_REG_RESOLUCION, ETAPA_REG_CONCEDIDA = 5, 6, 7, 8
 
 
 def etapa_de_acta(m):
@@ -723,6 +726,10 @@ MIGRACIONES_ETAPAS = {
         "vista": {3: 4, 4: 5, 5: 6},
         "oposicion": {3: 4, 4: 5, 5: 6, 6: 7},
     },
+    # 16/12/2026: «Marca presentada» (a mano) entre «Informe enviado» y «Marca publicada» en el registro.
+    "etapas-2026-12-16": {
+        "registro": {4: 5, 5: 6, 6: 7, 7: 8},
+    },
 }
 
 
@@ -735,6 +742,9 @@ def migrar_etapas(cur):
         for sid, mapa in mapas.items():
             casos = " ".join(f"WHEN {int(a)} THEN {int(b)}" for a, b in mapa.items())
             cur.execute(f"UPDATE trabajos SET etapa = CASE etapa {casos} ELSE etapa END WHERE servicio = %s", (sid,))
+            # la última etapa que aplicó el sistema según el INPI usa la misma numeración
+            casos_inpi = " ".join(f"WHEN {int(a)} THEN {int(b)}" for a, b in mapa.items())
+            cur.execute(f"UPDATE trabajos SET etapa_inpi = CASE etapa_inpi {casos_inpi} ELSE etapa_inpi END WHERE servicio = %s", (sid,))
 
 
 def crear_tablas(cur):

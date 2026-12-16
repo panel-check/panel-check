@@ -137,11 +137,11 @@ CVU: 0000003100062345351106
 Titular: Pamela Daiana Guzzardi
 
 Quedo a disposición por cualquier consulta."""},
-    {"clave": "notion:vista-recibida-wa", "servicio": "registro", "para_etapa": 4, "canal": "whatsapp", "orden": 4.5,
+    {"clave": "notion:vista-recibida-wa", "servicio": "registro", "para_etapa": 5, "canal": "whatsapp", "orden": 4.5,
      "titulo": "Vista recibida (WhatsApp)", "asunto": "",
      "cuando": "Si el INPI dicta una vista sobre la solicitud, antes de la publicación.",
      "cuerpo": """Hola [nombre], ¿cómo estás? Te escribo porque el INPI dictó una vista sobre la solicitud de tu marca [marca] (clase [clase], acta [acta]). Es una observación que hay que contestar dentro del plazo que fija el INPI. Ya la estamos analizando y te paso por mail el detalle y cómo seguimos."""},
-    {"clave": "notion:marca-publicada", "servicio": "registro", "para_etapa": 5, "canal": "mail", "orden": 5,
+    {"clave": "notion:marca-publicada", "servicio": "registro", "para_etapa": 6, "canal": "mail", "orden": 5,
      "titulo": "Marca publicada en el Boletín", "asunto": "Publicación de tu marca [marca] en el Boletín de Marcas",
      "cuando": "El día que la marca sale publicada en el Boletín de Marcas del INPI.",
      "cuerpo": """Hola [nombre],
@@ -157,11 +157,11 @@ Desde Smarties Consultora realizamos un seguimiento integral del proceso y te ma
 Ante cualquier consulta, quedamos a disposición.
 
 Saludos,"""},
-    {"clave": "notion:oposicion-recibida-wa", "servicio": "registro", "para_etapa": 5, "canal": "whatsapp", "orden": 5.5,
+    {"clave": "notion:oposicion-recibida-wa", "servicio": "registro", "para_etapa": 6, "canal": "whatsapp", "orden": 5.5,
      "titulo": "Oposición recibida (WhatsApp)", "asunto": "",
      "cuando": "Si un tercero presenta una oposición dentro de los 30 días desde la publicación. Después sigue el circuito de Oposición.",
      "cuerpo": """Hola [nombre], ¿cómo estás? Te aviso que [oponente] presentó una oposición contra tu marca [marca] (clase [clase]). No es una resolución en contra: desde que el INPI la notifica, hay un plazo de 3 meses para negociar con la otra parte. Ya la estamos analizando y te paso por mail las alternativas."""},
-    {"clave": "notion:pasa-a-resolucion", "servicio": "registro", "para_etapa": 6, "canal": "mail", "orden": 6,
+    {"clave": "notion:pasa-a-resolucion", "servicio": "registro", "para_etapa": 7, "canal": "mail", "orden": 6,
      "titulo": "Sin oposiciones, pasa a resolución", "asunto": "Tu marca [marca] avanza a la etapa de resolución",
      "cuando": "Al cerrar los 30 días desde la publicación sin oposiciones.",
      "cuerpo": """Hola [nombre],
@@ -175,7 +175,7 @@ Desde Smarties Consultora realizamos un seguimiento continuo del trámite y te m
 Ante cualquier consulta, quedamos a disposición.
 
 Saludos,"""},
-    {"clave": "notion:marca-concedida", "servicio": "registro", "para_etapa": 7, "canal": "mail", "orden": 7,
+    {"clave": "notion:marca-concedida", "servicio": "registro", "para_etapa": 8, "canal": "mail", "orden": 7,
      "titulo": "Marca concedida", "asunto": "¡Tu marca [marca] fue concedida!",
      "cuando": "Cuando se publica la concesión. Cobrar el título y ofrecer vigilancia marcaria.",
      "cuerpo": f"""**Hola [nombre],**
@@ -219,7 +219,7 @@ Valor mensual: $45.000.
 Quedo a disposición para cualquier consulta o para avanzar con la gestión.
 
 Saludos,"""},
-    {"clave": "notion:envio-titulo", "servicio": "registro", "para_etapa": 7, "canal": "mail", "orden": 8,
+    {"clave": "notion:envio-titulo", "servicio": "registro", "para_etapa": 8, "canal": "mail", "orden": 8,
      "titulo": "Envío del título y recordatorio de vigilancia", "asunto": "Título de tu marca [marca]",
      "cuando": "Al enviar el título, si el cliente todavía no contrató la vigilancia. Adjuntar el título en PDF.",
      "cuerpo": """Hola [nombre], ¿cómo estás?
@@ -449,6 +449,24 @@ def cargar_agregadas(cur):
     return n
 
 
+# 16/12/2026: el registro sumó «Marca presentada» (etapa 4): las plantillas de registro de «Marca publicada» en
+# adelante corren un lugar; «Marca presentada» (la que se manda al presentar) queda en la etapa nueva.
+MIGRACION_ETAPAS_REGISTRO = "migracion:etapas-registro-2026-12-16"
+
+
+def migrar_etapas_registro(cur, marcar_solo=False):
+    cur.execute("""CREATE TABLE IF NOT EXISTS plantillas_cargas (
+                       clave     TEXT PRIMARY KEY,
+                       cargada_en TIMESTAMPTZ NOT NULL DEFAULT now())""")
+    cur.execute("ALTER TABLE plantillas_cargas ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1")
+    cur.execute("INSERT INTO plantillas_cargas (clave, version) VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING clave",
+                (MIGRACION_ETAPAS_REGISTRO, 1))
+    if not cur.fetchone() or marcar_solo:
+        return
+    cur.execute("""UPDATE plantillas SET para_etapa = para_etapa + 1
+                   WHERE servicio = 'registro' AND para_etapa >= 4 AND COALESCE(clave_carga, '') <> 'notion:marca-presentada'""")
+
+
 def crear_tablas(cur):
     """Crea la tabla y, si está vacía, carga las 14 plantillas que había en Notion. Las que se borren o
     editen en el panel no se vuelven a cargar (la carga inicial solo corre con la tabla vacía)."""
@@ -458,7 +476,9 @@ def crear_tablas(cur):
     fila = cur.fetchone()
     n = fila["n"] if isinstance(fila, dict) else fila[0]
     if n:
+        migrar_etapas_registro(cur)
         return cargar_agregadas(cur)
+    migrar_etapas_registro(cur, marcar_solo=True)   # la carga inicial ya viene con la numeración nueva
     for p in PLANTILLAS_INICIALES:
         cur.execute(
             """INSERT INTO plantillas (titulo, servicio, para_etapa, canal, asunto, cuando, cuerpo, orden, clave_carga, modificado_por)

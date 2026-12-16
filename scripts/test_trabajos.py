@@ -192,8 +192,9 @@ class DeteccionActa(unittest.TestCase):
 class EtapasRegistroInpi(unittest.TestCase):
     def test_nombres_de_etapas(self):
         self.assertEqual(tc.POR_ID["registro"]["etapas"],
-                         ["Seña pagada", "Formulario y poder", "Informe enviado", "Marca publicada", "Marca en boletín",
-                          "Marca en proyecto de resolución", "Concedida"])
+                         ["Seña pagada", "Formulario y poder", "Informe enviado", "Marca presentada", "Marca publicada",
+                          "Marca en boletín", "Marca en proyecto de resolución", "Concedida"])
+        self.assertEqual(tc.POR_ID["registro"]["auto_desde"], tc.ETAPA_REG_PUBLICADA)   # «Marca presentada» va a mano
         self.assertEqual(tc.POR_ID["oposicion"]["etapas"][:4], ["Seña cobrada", "Formulario y poder", "Toma de intervención", "Análisis"])
         self.assertEqual(tc.POR_ID["vista"]["etapas"][:4], ["Seña cobrada", "Formulario y poder", "Toma de intervención", "Análisis"])
         # el plazo se cumple con el escrito presentado / acuerdo o retiro (numeración nueva)
@@ -201,15 +202,15 @@ class EtapasRegistroInpi(unittest.TestCase):
         self.assertEqual(tc.POR_ID["oposicion"]["etapas"][tc.POR_ID["oposicion"]["cumple_en"] - 1], "Acuerdo o retiro")
 
     def test_etapa_de_acta(self):
-        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "Sector Estudio Fondo 583/25"}), 4)
-        self.assertEqual(tc.etapa_de_acta({}), 4)                                    # recién cargada, sin leer
-        self.assertEqual(tc.etapa_de_acta({"fecha_publicacion": "2026-10-01"}), 5)
-        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Publicación"}), 4)   # espera salir en el boletín
-        self.assertEqual(tc.etapa_de_acta({"fecha_publicacion": "2099-01-01"}), 4)            # fecha futura: todavía no salió
-        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Notificaciones"}), 5)
-        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Notificaciones", "fecha_publicacion": "2026-10-01"}), 5)
-        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Resoluciones", "fecha_publicacion": "2026-10-01"}), 6)
-        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Resoluciones", "estado_tramite": "Concedida"}), 7)
+        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "Sector Estudio Fondo 583/25"}), 5)
+        self.assertEqual(tc.etapa_de_acta({}), 5)                                    # recién cargada, sin leer
+        self.assertEqual(tc.etapa_de_acta({"fecha_publicacion": "2026-10-01"}), 6)
+        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Publicación"}), 5)   # espera salir en el boletín
+        self.assertEqual(tc.etapa_de_acta({"fecha_publicacion": "2099-01-01"}), 5)            # fecha futura: todavía no salió
+        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Notificaciones"}), 6)
+        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Notificaciones", "fecha_publicacion": "2026-10-01"}), 6)
+        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Resoluciones", "fecha_publicacion": "2026-10-01"}), 7)
+        self.assertEqual(tc.etapa_de_acta({"ubicacion_actual": "División Resoluciones", "estado_tramite": "Concedida"}), 8)
         self.assertIsNone(tc.etapa_de_acta({"estado_tramite": "Denegada"}))
 
     def test_varias_actas_cuenta_la_mas_atrasada(self):
@@ -224,9 +225,9 @@ class EtapasRegistroInpi(unittest.TestCase):
         actas = tc.actas_del_trabajo({"cliente_id": 7, "marca": "MÁS", "acta": None}, cartera)
         self.assertEqual([a["acta"] for a in actas], ["4790683", "4790681", "4790682", "4790686"])
         info = tc.etapa_registro(actas)
-        self.assertEqual((info["etapa"], info["nombre"]), (4, "Marca publicada"))   # la 4790686 recién presentada
+        self.assertEqual((info["etapa"], info["nombre"]), (5, "Marca publicada"))   # la 4790686 recién presentada
         info = tc.etapa_registro(actas[:3])
-        self.assertEqual(info["etapa"], 5)                                         # la denegada no cuenta
+        self.assertEqual(info["etapa"], 6)                                         # la denegada no cuenta
         self.assertIn("más atrasada de 2 actas", tc.texto_avance(info["nombre"], info))
         self.assertIsNone(tc.etapa_registro([]))
         self.assertIsNone(tc.etapa_registro([cartera[2]])["etapa"])
@@ -246,9 +247,10 @@ class EtapasRegistroInpi(unittest.TestCase):
         cur = Cur()
         tc.migrar_etapas(cur)
         updates = [x for x in cur.sql if x[0].startswith("UPDATE trabajos")]
-        self.assertEqual(len(updates), 5)
-        reg = [u for u in updates if u[1] == ("registro",)][0][0]
-        self.assertIn("WHEN 3 THEN 4", reg); self.assertIn("WHEN 5 THEN 7", reg)
+        self.assertEqual(len(updates), 12)   # etapa y etapa_inpi de cada servicio de cada migración
+        regs = [u[0] for u in updates if u[1] == ("registro",)]
+        self.assertIn("WHEN 3 THEN 4", regs[0]); self.assertIn("WHEN 5 THEN 7", regs[0])
+        self.assertIn("SET etapa_inpi", regs[-1]); self.assertIn("WHEN 4 THEN 5", regs[-1]); self.assertIn("WHEN 7 THEN 8", regs[-1])
         n = len(cur.sql); tc.migrar_etapas(cur)
         self.assertFalse([x for x in cur.sql[n:] if x[0].startswith("UPDATE")])   # la segunda vez no toca nada
 
