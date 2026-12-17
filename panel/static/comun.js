@@ -54,7 +54,11 @@ function sinNombre(tipo) {
 
 function badgeLead(row) {
   if (row.es_lead === true) return '<span class="badge lead">LEAD</span>';
-  if (row.es_lead === false) return `<span class="badge no-lead">${_escapeHtml(row.caracter || "con agente")}</span>`;
+  if (row.es_lead === false) {
+    // 17/12/2026: con la matrícula del agente (las solicitudes con agente del escaneo diario también están en Leads)
+    const mat = String(row.matricula_agente || "").trim();
+    return `<span class="badge no-lead" title="${mat && mat !== "Part." ? `Agente matrícula ${_escapeHtml(mat)} (ver Agentes)` : ""}">${_escapeHtml(row.caracter || "con agente")}${mat && mat !== "Part." ? ` · ${_escapeHtml(mat)}` : ""}</span>`;
+  }
   return '<span class="badge sin-dato">sin verificar</span>';
 }
 
