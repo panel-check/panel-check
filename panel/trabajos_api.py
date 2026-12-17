@@ -49,6 +49,16 @@ MATRICULAS_FIJAS = {"2906"}   # matrícula de Pame (además de las de Clientes �
 ETAPA_PRESENTADA = tc.ETAPA_REG_PUBLICADA   # «Marca publicada» en Registro de marca (ya tiene acta)
 _ultima_deteccion = 0.0
 _candado_deteccion = threading.Lock()
+# Búsqueda en vivo en el INPI (17/12/2026): el escaneo diario (18 hs) tarda hasta un día en traer una solicitud
+# recién presentada, así que los registros sin acta se buscan también en vivo en el INPI, en segundo plano, y
+# las actas recién cargadas se leen enseguida (sin esperar el seguimiento diario de la cartera).
+CADA_VIVO_PRESENTADA = 3600        # registro ya marcado «Marca presentada» (o después): cada 1 hora
+CADA_VIVO_OTROS = 6 * 3600         # registro todavía sin presentar: cada 6 horas
+CADA_LECTURA_ACTA = 3600           # acta de la cartera todavía sin leer: reintento cada 1 hora
+MAX_VIVO_POR_VUELTA = 6
+_ultima_vivo: dict = {}            # trabajo_id → time.time() de la última búsqueda en vivo
+_ultima_lectura: dict = {}         # acta → time.time() del último intento de lectura
+_candado_vivo = threading.Lock()
 
 
 class TrabajoNuevo(BaseModel):
@@ -439,6 +449,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                         (t["id"], tc.hoy_ar(), texto))
             if t.get("servicio") == "registro":
                 _a_cartera(cur, t["cliente_id"], elegida["acta"], t["marca"], "sistema")
+                _leer_pronto([elegida["acta"]])
         return texto
 
     def _detectar(cur, solo_id=None):
@@ -597,6 +608,117 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             res[t["id"]] = (elegidas, cands, texto)
         return res
 
+    def _buscar_registro_en_inpi(cur, t, evaluadas_db=()):
+        """Busca en vivo en el INPI (por denominación, desde poco antes de la contratación) la solicitud de un
+        registro sin acta. → (elegida, evaluadas, texto). Levanta bi.BuscadorError si el INPI no responde."""
+        contr = tc.a_fecha(t.get("contratacion"))
+        desde = (contr - tc._dt.timedelta(days=tc.DIAS_ANTES_CONTRATACION)).isoformat() if contr else ""
+        r = bi.buscar_avanzada({"denominacion": t["marca"], "ingreso_desde": desde, "limit": 100})
+        cand = [{"acta": f.get("acta"), "denominacion": f.get("denominacion"), "titular": f.get("titulares"),
+                 "cuit": f.get("cuit"), "fecha": f.get("fecha_ingreso"), "clase": f.get("clase"),
+                 "estado": f.get("estado"), "fuente": "inpi"} for f in r.get("filas") or []]
+        cur.execute("SELECT nombre, cuit FROM clientes WHERE id = %s", (t["cliente_id"],))
+        cliente = cur.fetchone() or {}
+        elegida, evaluadas = tc.elegir_acta(t, cand + list(evaluadas_db), cliente, _matriculas(cur))
+        texto = _asignar(cur, t, elegida, evaluadas, "búsqueda en el INPI") if elegida else None
+        return elegida, evaluadas, texto
+
+    def _leer_acta(acta):
+        """Lee ahora el expediente en el INPI y lo guarda en la cartera (lo mismo que «↻ Actualizar INPI»). Si
+        el expediente todavía no se puede leer (solicitud de ayer), al menos completa denominación, clase y tipo
+        con el webservice, para que las plantillas de mail los tengan."""
+        import cartera
+        import inpi_lead
+        _ultima_lectura[acta] = time.time()
+        try:
+            info = inpi_lead.consultar_expediente(acta)
+        except Exception as e:
+            info = {"estado_consulta": "error", "error": str(e)}
+        with conexion() as conn, rcur(conn) as cur:
+            cur.execute("SELECT denominacion, clase, tipo FROM cartera_marcas WHERE acta = %s", (acta,))
+            fila = cur.fetchone()
+            if not fila:
+                return False
+            if info.get("estado_consulta") == "ok":
+                cartera.aplicar_expediente(cur, acta, info)
+                conn.commit()
+                return True
+            conn.rollback()
+        if fila.get("clase") and fila.get("tipo"):
+            return False
+        try:
+            filas = inpi_lead.consultar_denominacion_ws(fila.get("denominacion") or "")["filas"] if fila.get("denominacion") else []
+        except Exception as e:
+            print(f"[seguimientos] webservice para el acta {acta}: {e}")
+            return False
+        r = next((f for f in filas if re.sub(r"\D", "", f.get("Acta") or "") == acta), None)
+        if not r:
+            return False
+        clase = re.sub(r"\D", "", r.get("Clase") or "")
+        with conexion() as conn, rcur(conn) as cur:
+            cur.execute("""UPDATE cartera_marcas SET denominacion = COALESCE(denominacion, %s),
+                               clase = COALESCE(clase, %s), tipo = COALESCE(tipo, %s) WHERE acta = %s""",
+                        ((r.get("Denominacion") or "").strip() or None, int(clase) if clase else None,
+                         (r.get("Tipo_Marca") or "").strip() or None, acta))
+            conn.commit()
+        return False
+
+    def _leer_pronto(actas, espera=4):
+        """En segundo plano, apenas se confirma lo que cargó la acta (por eso la pequeña espera)."""
+        actas = [a for a in dict.fromkeys(actas) if a]
+        if not actas:
+            return
+        def correr():
+            time.sleep(espera)
+            for a in actas:
+                try:
+                    _leer_acta(a)
+                except Exception as e:
+                    print(f"[seguimientos] lectura del acta {a}: {e}")
+        threading.Thread(target=correr, daemon=True).start()
+
+    def _inpi_en_vivo():
+        """Segundo plano, al abrir el tablero: (1) busca en vivo en el INPI los registros activos sin acta y (2) lee
+        las actas de registros activos que siguen «Pendiente de leer en el INPI»."""
+        if not _candado_vivo.acquire(blocking=False):
+            return
+        try:
+            ahora = time.time()
+            with conexion() as conn, rcur(conn) as cur:
+                cur.execute("""SELECT t.id, t.etapa FROM trabajos t
+                               WHERE t.servicio = 'registro' AND t.estado = 'activo' AND t.acta IS NULL
+                               ORDER BY t.etapa DESC, t.id DESC""")
+                sin_acta = [f["id"] for f in cur.fetchall()
+                            if ahora - _ultima_vivo.get(f["id"], 0) >= (CADA_VIVO_PRESENTADA if (f["etapa"] or 0) >= tc.ETAPA_REG_PRESENTADA
+                                                                       else CADA_VIVO_OTROS)][:MAX_VIVO_POR_VUELTA]
+                cur.execute("""SELECT DISTINCT cm.acta FROM cartera_marcas cm JOIN trabajos t
+                                 ON t.servicio = 'registro' AND t.estado = 'activo'
+                                AND (cm.acta = t.acta OR cm.acta = ANY(COALESCE(t.actas_extra, ARRAY[]::text[])))
+                               WHERE cm.consultado_en IS NULL""")
+                sin_leer = [f["acta"] for f in cur.fetchall()
+                            if ahora - _ultima_lectura.get(f["acta"], 0) >= CADA_LECTURA_ACTA][:MAX_VIVO_POR_VUELTA]
+            nuevas = []
+            for tid in sin_acta:
+                _ultima_vivo[tid] = time.time()
+                try:
+                    with conexion() as conn, rcur(conn) as cur:
+                        t = _uno(cur, tid)
+                        if t.get("acta"):
+                            continue
+                        elegida, _, _ = _buscar_registro_en_inpi(cur, t)
+                        conn.commit()
+                        if elegida:
+                            nuevas.append(elegida["acta"])
+                except Exception as e:
+                    print(f"[seguimientos] búsqueda en vivo del trabajo {tid}: {e}")
+            for a in list(dict.fromkeys(nuevas + sin_leer)):
+                try:
+                    _leer_acta(a)
+                except Exception as e:
+                    print(f"[seguimientos] lectura del acta {a}: {e}")
+        finally:
+            _candado_vivo.release()
+
     def _deteccion_periodica(conn, cur):
         global _ultima_deteccion
         if time.time() - _ultima_deteccion < CADA_DETECCION or not _candado_deteccion.acquire(blocking=False):
@@ -612,6 +734,7 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             print(f"[seguimientos] detección de actas: {e}")
         finally:
             _candado_deteccion.release()
+        threading.Thread(target=_inpi_en_vivo, daemon=True).start()
 
     @router.post("/api/trabajos/desde-alerta/{alerta_id}")
     def desde_alerta(alerta_id: int, usuario: str = Depends(verificar_login)):
@@ -1322,6 +1445,8 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                 if t["servicio"] in ("registro", "vista", "oposicion", "desistimiento"):
                     _a_cartera(cur, t["cliente_id"], campos["acta"], t["marca"], usuario)
             conn.commit()
+            if campos.get("acta"):
+                _leer_pronto([campos["acta"]], espera=0)
             return {"trabajo": _uno(cur, tid)}
 
     @router.post("/api/trabajos/{tid}/buscar-acta")
