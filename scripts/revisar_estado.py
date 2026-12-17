@@ -21,7 +21,8 @@ validar_leads.py):
     años), así que se guarda tal cual en vez de recalcularla.
 
 Alcance: todas las marcas (es_lead true o false) que todavía no tienen un
-estado_tramite final ("Concedida"/"Denegada"). Una vez que llega a uno de
+estado_tramite final, salvo las solicitudes con agente traídas por el escaneo
+diario que todavía no salieron en un boletín (17/12/2026) ("Concedida"/"Denegada"). Una vez que llega a uno de
 esos dos estados, se deja de revisar (no vuelve a cambiar).
 
 Uso:
@@ -63,7 +64,10 @@ def main():
             cur.execute(
                 """
                 SELECT acta, titular FROM marcas
-                WHERE estado_tramite IS NULL OR estado_tramite NOT IN %s
+                WHERE (estado_tramite IS NULL OR estado_tramite NOT IN %s)
+                  -- (17/12/2026) las solicitudes con agente que trae el escaneo diario no se siguen
+                  -- mientras no salgan en un boletín: no son leads y las sigue su apoderado
+                  AND NOT (es_lead IS FALSE AND boletin IS NULL)
                 ORDER BY fecha_presentacion
                 """,
                 (ESTADOS_FINALES,),

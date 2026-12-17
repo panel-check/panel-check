@@ -30,12 +30,16 @@ Qué hace esta corrida:
      A partir de ahí sigue el flujo de siempre (revisar_oposiciones.py
      empieza a mirarla recién cuando fecha_publicacion deja de ser NULL).
 
-Una marca CON agente/apoderado detectada en el escaneo no se guarda en
-`marcas` (no es un lead para nosotros y el boletín la va a cargar igual más
-adelante), pero sí en `solicitudes_escaneadas` junto con todas las demás: la
-vigilancia marcaria (scripts/vigilancia.py) necesita ver TODAS las solicitudes
-nuevas para compararlas con las marcas de los clientes, semanas antes de que
-salgan en un boletín.
+Desde el 17/12/2026 TODAS las solicitudes se guardan en `marcas` (Leads): las
+que tienen agente/apoderado entran con es_lead = false, su matrícula y su
+carácter (en Leads, filtro «Con agente»), para ver la competencia y tener
+anotado qué agente lleva cada marca. Con es_lead = false NO entran en nada del
+seguimiento de leads: ni búsqueda de mail, ni vistas pre-boletín, ni oposiciones,
+ni avisos (todos esos procesos toman solo es_lead = true), ni la revisión del
+estado del trámite mientras no tengan boletín (revisar_estado.py). Además todas
+quedan en `solicitudes_escaneadas`, que usa la vigilancia marcaria
+(scripts/vigilancia.py) para compararlas el mismo día con las marcas de los
+clientes. Las que no se pudieron verificar (WAF) no se guardan como «con agente».
 
 Uso:
     DATABASE_URL=... python3 escanear_actas_nuevas.py
@@ -136,6 +140,53 @@ def _guardar_lead(conn, acta: str, info: dict, score: int):
     conn.commit()
 
 
+def _guardar_con_apoderado(conn, acta: str, info: dict):
+    """Solicitud con agente/apoderado (17/12/2026): a `marcas` con es_lead = false, para verla en Leads (filtro
+    «Con agente») con su matrícula. Sin mail ni puntaje: no es un lead y no se le hace seguimiento."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO marcas (
+                acta, boletin, clase, tipo, denominacion, fecha_presentacion,
+                titular, cuit, caracter, es_lead, matricula_agente, lead_score, fuente
+            ) VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, false, %s, 0, 'escaneo_directo')
+            ON CONFLICT (acta) DO UPDATE SET actualizado_en = now()
+            """,
+            (
+                acta, info.get("clase"), info.get("tipo_formulario") or None, info.get("denominacion_formulario") or None,
+                info.get("fecha_presentacion_formulario") or None, info.get("titular_formulario") or None,
+                info.get("cuit") or None, info.get("caracter") or None, info.get("matricula_agente_inpi") or None,
+            ),
+        )
+    conn.commit()
+
+
+# Una sola vez por corrida, sin consultar INPI: las solicitudes con agente que el escaneo ya había guardado antes
+# del 17/12/2026 en solicitudes_escaneadas (y nunca entraron a `marcas`) se suman también a Leads.
+SQL_SUMAR_ESCANEADAS_CON_AGENTE = """
+    INSERT INTO marcas (acta, boletin, clase, tipo, denominacion, fecha_presentacion, titular, cuit,
+                        caracter, es_lead, matricula_agente, lead_score, fuente)
+    SELECT s.acta, NULL, s.clase, NULLIF(s.tipo, ''), NULLIF(s.denominacion, ''), s.fecha_presentacion,
+           NULLIF(s.titular, ''), NULLIF(s.cuit, ''), s.caracter, false, NULLIF(s.matricula_agente, ''), 0, 'escaneo_directo'
+    FROM solicitudes_escaneadas s
+    WHERE s.es_lead IS FALSE AND s.caracter IS NOT NULL
+    ON CONFLICT (acta) DO NOTHING
+"""
+
+
+def _sumar_escaneadas_con_agente(conn):
+    try:
+        with conn.cursor() as cur:
+            cur.execute(SQL_SUMAR_ESCANEADAS_CON_AGENTE)
+            n = cur.rowcount
+        conn.commit()
+        if n:
+            print(f"Se sumaron a Leads {n} solicitudes con agente que el escaneo ya tenía guardadas.")
+    except Exception as e:
+        conn.rollback()
+        print(f"aviso: no se pudieron sumar las solicitudes con agente ya escaneadas ({type(e).__name__}: {e})")
+
+
 def _guardar_solicitud_escaneada(conn, acta: str, info: dict):
     """Toda acta encontrada por el escaneo (lead o no) queda en
     solicitudes_escaneadas, para la vigilancia. No es fatal: si falla, el
@@ -201,6 +252,7 @@ def main():
         except Exception as e:
             conn.rollback()
             print(f"aviso: no se pudieron crear las tablas de la cartera ({type(e).__name__})")
+        _sumar_escaneadas_con_agente(conn)
         ultima_confirmada = _leer_puntero(conn, args.desde)
         print(f"Último acta confirmada: {ultima_confirmada}. Probando hasta {args.tope} números siguientes...")
 
@@ -236,10 +288,16 @@ def main():
                 _guardar_lead(conn, acta, info, score)
                 leads_nuevos += 1
                 print(f"  acta {acta}: LEAD nuevo, sin email por ahora ({info.get('motivo_sin_email')})")
+            elif info["es_lead"] is False and info.get("caracter"):
+                # Tiene agente/apoderado (17/12/2026): se guarda igual en Leads, como «con agente», sin seguimiento.
+                try:
+                    _guardar_con_apoderado(conn, acta, info)
+                    print(f"  acta {acta}: con agente ({info.get('caracter')}, matrícula {info.get('matricula_agente_inpi') or 's/d'}): guardada en Leads")
+                except Exception as e:
+                    conn.rollback()
+                    print(f"  acta {acta}: con agente, no se pudo guardar en Leads ({type(e).__name__}: {e})")
             else:
-                # Tiene agente/apoderado, o no se pudo confirmar (WAF puntual
-                # en GESTION DEL TRAMITE) -- no es un lead para nosotros; el
-                # boletín real la va a cargar de todas formas más adelante.
+                # No se pudo confirmar (WAF puntual en GESTION DEL TRAMITE): no se guarda a medias.
                 print(f"  acta {acta}: no es lead (caracter={info.get('caracter') or 'sin confirmar'})")
             return leads_nuevos, leads_con_email
         while probadas < args.tope:
