@@ -58,6 +58,7 @@ class ClienteNuevo(BaseModel):
     conyuge_dni: Optional[str] = None
     firmante_nombre: Optional[str] = None
     firmante_cargo: Optional[str] = None
+    condicion_fiscal: Optional[str] = None
     porcentaje_titularidad: Optional[str] = None  # % del titular 1 si la marca tiene varios titulares
     referido: Optional[str] = None
 
@@ -86,6 +87,7 @@ class ClienteCambios(BaseModel):
     conyuge_dni: Optional[str] = None
     firmante_nombre: Optional[str] = None
     firmante_cargo: Optional[str] = None
+    condicion_fiscal: Optional[str] = None
     porcentaje_titularidad: Optional[str] = None  # % del titular 1 si la marca tiene varios titulares
     referido: Optional[str] = None
 

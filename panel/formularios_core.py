@@ -158,6 +158,11 @@ def _campos_servicio(datos_a_revisar: str) -> list:
     ]
 
 
+# Condición fiscal ante ARCA (18/12/2026), para facturar: se pide abajo del CUIT y se guarda en el cliente.
+CONDICIONES_FISCALES_FISICA = ["Responsable Inscripto", "Monotributista", "Exento", "Consumidor Final"]
+CONDICIONES_FISCALES_JURIDICA = ["Responsable Inscripto", "Monotributista", "Exento"]
+AYUDA_CONDICION_FISCAL = "La que figura en tu constancia de inscripción de ARCA (ex AFIP). La usamos para hacerte la factura."
+
 FORMULARIOS = {
     "persona-fisica": {
         "tipo_persona": "fisica",
@@ -186,6 +191,8 @@ FORMULARIOS = {
             {"id": "nacionalidad", "tipo": "texto", "etiqueta": "Nacionalidad", "obligatorio": True, "cliente": "nacionalidad"},
             {"id": "dni", "tipo": "texto", "etiqueta": "DNI", "obligatorio": True, "cliente": "dni", "formato": "dni"},
             {"id": "cuit", "tipo": "texto", "etiqueta": "CUIL/CUIT", "obligatorio": True, "cliente": "cuit", "formato": "cuit"},
+            {"id": "condicion_fiscal", "tipo": "opcion", "etiqueta": "Condición fiscal ante ARCA", "obligatorio": True,
+             "cliente": "condicion_fiscal", "opciones": CONDICIONES_FISCALES_FISICA, "ayuda": AYUDA_CONDICION_FISCAL},
             {"id": "telefono", "tipo": "texto", "etiqueta": "Teléfono / WhatsApp", "obligatorio": False, "cliente": "telefono"},
             {"id": "domicilio", "tipo": "texto", "etiqueta": "Domicilio particular", "obligatorio": True, "cliente": "domicilio"},
             {"id": "localidad", "tipo": "texto", "etiqueta": "Localidad", "obligatorio": True, "cliente": "localidad"},
@@ -215,6 +222,8 @@ FORMULARIOS = {
             {"id": "email", "tipo": "email", "etiqueta": "Correo electrónico", "obligatorio": True, "cliente": "email"},
             {"id": "nombre", "tipo": "texto", "etiqueta": "Razón social", "obligatorio": True, "cliente": "nombre"},
             {"id": "cuit", "tipo": "texto", "etiqueta": "CUIT", "obligatorio": True, "cliente": "cuit", "formato": "cuit"},
+            {"id": "condicion_fiscal", "tipo": "opcion", "etiqueta": "Condición fiscal ante ARCA", "obligatorio": True,
+             "cliente": "condicion_fiscal", "opciones": CONDICIONES_FISCALES_JURIDICA, "ayuda": AYUDA_CONDICION_FISCAL},
             {"id": "telefono", "tipo": "texto", "etiqueta": "Teléfono / WhatsApp", "obligatorio": False, "cliente": "telefono"},
             {"id": "firmante_nombre", "tipo": "texto", "etiqueta": "Nombre y apellido de quien firma por la empresa", "obligatorio": True,
              "cliente": "firmante_nombre", "ayuda": "La persona que va a firmar el poder (representante legal o apoderado)."},
@@ -238,6 +247,7 @@ TIPO_LEGIBLE = {"fisica": "Persona física", "juridica": "Persona jurídica"}
 COLUMNAS_CLIENTE_NUEVAS = [
     "tipo_persona", "dni", "sexo", "nacionalidad", "domicilio", "localidad", "provincia", "codigo_postal",
     "domicilio_comercial", "estado_civil", "conyuge_nombre", "conyuge_dni", "firmante_nombre", "firmante_cargo",
+    "condicion_fiscal",  # ante ARCA (18/12/2026)
     "porcentaje_titularidad",  # % del titular 1 cuando la marca tiene varios titulares
     "cotitulares",  # JSON con los demás titulares (titular 2, 3…) del formulario de persona física
 ]
