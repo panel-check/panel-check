@@ -382,7 +382,7 @@ Además, te enviaremos el monto y los datos para la transferencia inicial del 50
 Quedo atenta ante cualquier duda."""},
     # 18/12/2026: la propuesta de informe avanzado para una vista (como la de oposición): $70.000 por vista, que se
     # bonifica si después se contesta la vista o se registra una nueva marca ($140.000 por clase).
-    {"clave": "panel:vista-informe-avanzado", "servicio": "vista", "para_etapa": 0, "canal": "mail", "orden": 1.5,
+    {"clave": "panel:vista-informe-avanzado", "version": 2, "servicio": "vista", "para_etapa": 0, "canal": "mail", "orden": 1.5,
      "titulo": "Vista: propuesta de informe avanzado",
      "asunto": "Vista en [marca] – Informe avanzado y opciones de gestión",
      "cuando": "Después de la charla con el cliente cuya marca recibió una vista de fondo, para arrancar con el informe avanzado ($70.000, que se descuenta del servicio que contrate después).",
@@ -407,8 +407,8 @@ Para que cuentes con el panorama completo desde el inicio, te adelanto los honor
 
 **2. Registro de una nueva marca:** si el informe sugiere que conviene presentar una nueva solicitud (corrigiendo la carga actual o con una variación del nombre), realizamos la búsqueda de viabilidad de la denominación y presentamos la nueva solicitud.
 
-- Honorarios: $140.000 + tasas oficiales del INPI, por cada clase a registrar.
-- El título se gestiona una vez concedida la marca y tiene costo adicional (valor diciembre 2026: $105.000 por cada clase).
+- Honorarios: $140.000 + tasas oficiales del INPI, por cada clase y marca a registrar.
+- El título se gestiona una vez concedida la marca y tiene costo adicional (valor diciembre 2026: $60.000 por cada clase).
 
 **¿Cómo avanzamos?**
 Para comenzar con el informe, te enviaremos un formulario que necesitamos que completes con el mayor detalle posible sobre tu actividad y los productos y/o servicios, junto con los datos para la transferencia de $70.000.
