@@ -73,3 +73,6 @@ mark.pl-falta { background: #fff3bf; color: inherit; border-radius: 3px; padding
 @media (max-width: 900px) { .pr-editor { grid-template-columns: 1fr; } }
 .pl-cuenta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--gris, #6b7280); }
 .pl-cuenta select { font: inherit; font-size: 12.5px; padding: 4px 6px; border: 1px solid #d5d9e0; border-radius: 7px; background: #fff; }
+
+.pl-adjunto { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 0; padding: 8px 10px; border: 1px dashed #cbd5e1; border-radius: 10px; font-size: 13px; background: #f8fafc; }
+.pl-adjunto .pl-btn { margin-left: auto; }

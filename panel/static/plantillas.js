@@ -195,6 +195,8 @@
           ${datos.length ? `<details class="pl-datos" open><summary>Datos a completar (${datos.filter((x) => !estado.valores[x.k]).length} sin completar)</summary>
             <div class="pl-grilla">${datos.map((x) => `<label class="${estado.valores[x.k] ? "" : "falta"}"><span>${esc(opcionesDe(x.etiqueta) ? "Elegí: " + opcionesDe(x.etiqueta).join(" o ") : x.etiqueta)}</span>${campoDato(x)}</label>`).join("")}</div></details>` : ""}
           <div class="pl-vista" id="pl-vista">${html(cuerpoFinal())}</div>
+          ${pdfDe(p) ? `<div class="pl-adjunto">📎 Adjuntar: <b>Presupuesto de registro de marca (PDF)</b>${pdfDe(p).honorarios ? ` · honorarios $${Number(pdfDe(p).honorarios).toLocaleString("es-AR")} por clase` : ""}${pdfDe(p).titulo_costo ? ` · título $${Number(pdfDe(p).titulo_costo).toLocaleString("es-AR")}` : ""}
+            <button type="button" class="pl-btn" data-pl-pdf>Bajar PDF</button></div>` : ""}
           <div class="pl-acciones">
             <button type="button" class="pl-btn pl-ppal" data-pl-copiar="cuerpo">📋 Copiar ${p.canal === "whatsapp" ? "mensaje" : "texto del mail"}</button>
             ${p.canal === "mail" ? `<button type="button" class="pl-btn" data-pl-gmail title="Abre un mail nuevo en Gmail con el destinatario y el asunto, y deja el texto copiado con formato: pegalo en el cuerpo con Cmd/Ctrl + V (así no se pierden las negritas)">Abrir en Gmail ↗</button>
@@ -205,6 +207,28 @@
           </div>` : '<p class="pl-vacio">Elegí una plantilla.</p>'}
         </section>
       </div>`;
+  }
+
+  // Plantillas que van con el PDF del presupuesto de registro de marca (18/12/2026): se arma solo, con los datos
+  // de «Datos del presupuesto» (Mails) y, si hace falta, otros montos para esta plantilla. Se baja con el botón
+  // «📎 Bajar PDF» y también al tocar «Abrir en Gmail», para adjuntarlo.
+  const PDF_PRESUPUESTO = {
+    "panel:vista-informe-avanzado": { honorarios: 140000, titulo_costo: 60000 },   // nueva marca después de una vista
+    "panel:opo-informe-avanzado": {},                                               // los valores guardados en Mails
+  };
+  const pdfDe = (p) => (p && Object.prototype.hasOwnProperty.call(PDF_PRESUPUESTO, p.clave_carga) ? PDF_PRESUPUESTO[p.clave_carga] : null);
+  async function bajarPdf(p) {
+    const r = await fetch("/api/mails/prospecto_presupuesto_registro/presupuesto/pdf", {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ presupuesto: pdfDe(p) || {} }),
+    });
+    if (!r.ok) { let m = `Error ${r.status}`; try { m = (await r.json()).detail || m; } catch (_) { /* no es JSON */ } throw new Error(m); }
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    const marca = String(estado.ctx.marca || "").replace(/[^A-Za-z0-9ÁÉÍÓÚÑáéíóúñ ]+/g, " ").trim().slice(0, 40);
+    a.href = url; a.download = `Presupuesto Registro de Marca${marca ? ` - ${marca}` : ""}.pdf`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   function cuerpoFinal() { const p = elegida(); return p ? completar(p.cuerpo, estado.valores) : ""; }
@@ -234,7 +258,7 @@
   }
 
   async function alClic(ev) {
-    const b = ev.target.closest("[data-pl-elegir], [data-pl-cerrar], [data-pl-todas], [data-pl-pasadas], [data-pl-copiar], [data-pl-gmail], [data-pl-wa]");
+    const b = ev.target.closest("[data-pl-elegir], [data-pl-cerrar], [data-pl-todas], [data-pl-pasadas], [data-pl-copiar], [data-pl-gmail], [data-pl-wa], [data-pl-pdf]");
     if (!b) return;
     if (b.dataset.plCerrar !== undefined) return cerrar();
     if (b.dataset.plTodas !== undefined) { estado.todas = !estado.todas; return pintar(); }
@@ -243,6 +267,10 @@
     const p = elegida();
     const texto = cuerpoFinal();
     const faltan = datosDe(texto).length;
+    if (b.dataset.plPdf !== undefined) {
+      try { await bajarPdf(p); aviso("PDF bajado: adjuntalo al mail"); } catch (e) { aviso(`No se pudo armar el PDF: ${e.message}`); }
+      return;
+    }
     if (b.dataset.plCopiar === "para") return aviso(await copiar(null, document.querySelector("[data-pl-para]").value) ? "Mail copiado" : "No se pudo copiar");
     if (b.dataset.plCopiar === "asunto") return aviso(await copiar(null, document.querySelector("[data-pl-asunto]").value) ? "Asunto copiado" : "No se pudo copiar");
     if (b.dataset.plCopiar === "cuerpo") {
@@ -257,8 +285,9 @@
       const asunto = document.querySelector("[data-pl-asunto]").value.trim();
       const q = `view=cm&fs=1&to=${encodeURIComponent(para)}&su=${encodeURIComponent(asunto)}${ok ? "" : `&body=${encodeURIComponent(plano(texto))}`}`;
       window.open(`https://mail.google.com/mail/u/${encodeURIComponent(cuentaGmail())}/?${q}`, "_blank", "noopener");
+      if (pdfDe(p)) bajarPdf(p).catch((e) => aviso(`No se pudo armar el PDF: ${e.message}`));
       return aviso(ok
-        ? `Se abrió Gmail con el asunto: pegá el texto en el cuerpo con Cmd/Ctrl + V (va con negritas)${faltan ? `. Ojo: quedan ${faltan} dato${faltan > 1 ? "s" : ""} sin completar` : ""}`
+        ? `Se abrió Gmail con el asunto: pegá el texto en el cuerpo con Cmd/Ctrl + V (va con negritas)${pdfDe(p) ? " y adjuntá el PDF del presupuesto que se bajó" : ""}${faltan ? `. Ojo: quedan ${faltan} dato${faltan > 1 ? "s" : ""} sin completar` : ""}`
         : "Se abrió Gmail con el texto sin formato (no se pudo copiar la versión con negritas)");
     }
     if (b.dataset.plWa !== undefined) {
