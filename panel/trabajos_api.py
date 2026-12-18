@@ -526,6 +526,9 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             sol = _solicitudes_cliente(cur, {"id": t["cliente_id"], "nombre": t["nombre"], "cuit": t["cuit"]})
             elegidas, motivo, del_tipo = tc.elegir_actas_conflicto(t, sol)
             texto = None
+            prob = sorted({str(c["acta"]) for c in del_tipo})
+            cur.execute("UPDATE trabajos SET actas_problema = %s WHERE id = %s AND actas_problema IS DISTINCT FROM %s",
+                        (prob or None, t["id"], prob or None))
             if t["acta"]:
                 con_problema = {c["acta"] for c in del_tipo}
                 if motivo == "mismo nombre de marca" and t["acta"] not in con_problema:
@@ -1105,21 +1108,14 @@ def crear_router(verificar_login, conexion) -> APIRouter:
     def followup_hecho(evento_id: int, hecho: bool = True, usuario: str = Depends(verificar_login)):
         return followup_marcar(FollowupHecho(id=str(evento_id), hecho=hecho), usuario)
 
-    def _resultados_inpi(cur, filas):
-        """t["resultado_inpi"]: el último dictamen o resolución del INPI en las actas del trabajo (la principal y
-        las extra) desde la contratación, para marcarlo en la tarjeta y en la ficha (27/11/2026, MATEACIDO:
-        «25/11/2026 Dictamen aconseja denegatoria fondo»). Se busca en todo lo que el panel guardó del
-        expediente: la grilla completa (grilla_claves), el último movimiento, la ubicación, el estado del trámite
-        y las novedades. Nunca frena la lista."""
-        import notificaciones_inpi as ni
-        por_acta = {}
-        for t in filas:
-            for a in [t.get("acta_efectiva"), *(t.get("actas_extra") or [])]:
-                if a:
-                    por_acta.setdefault(str(a), []).append(t)
-        if not por_acta:
-            return
-        hallados = []   # (fecha ISO o "", acta, texto)
+    def _hallazgos_inpi(cur, actas):
+        """{acta: [(fecha ISO o "", texto), …]} con todo lo que el panel guardó del expediente de cada acta: la
+        grilla completa (grilla_claves), el último movimiento, la ubicación, el estado del trámite y las novedades
+        de dictámenes y resoluciones. Nunca frena."""
+        out = {}
+        actas = [str(a) for a in actas if a]
+        if not actas:
+            return out
 
         def _iso(v):
             if not v:
@@ -1134,8 +1130,9 @@ def crear_router(verificar_login, conexion) -> APIRouter:
             cur.execute(
                 """SELECT acta, grilla_claves, ultimo_movimiento, ultimo_movimiento_fecha, ubicacion_actual,
                           ubicacion_fecha, estado_tramite, consultado_en
-                   FROM cartera_marcas WHERE acta = ANY(%s)""", (list(por_acta),))
+                   FROM cartera_marcas WHERE acta = ANY(%s)""", (actas,))
             for m in cur.fetchall():
+                h = out.setdefault(str(m["acta"]), [])
                 claves = m.get("grilla_claves") or []
                 if isinstance(claves, str):
                     import json as _json
@@ -1145,35 +1142,87 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                         claves = []
                 for c in claves:
                     fecha, _, resto = str(c).partition("|")
-                    hallados.append((fecha, m["acta"], resto.replace("|", " ")))
+                    h.append((fecha, resto.replace("|", " ")))
                 if m.get("ultimo_movimiento"):
-                    hallados.append((_iso(m.get("ultimo_movimiento_fecha")), m["acta"], m["ultimo_movimiento"]))
+                    h.append((_iso(m.get("ultimo_movimiento_fecha")), m["ultimo_movimiento"]))
                 if m.get("ubicacion_actual"):
-                    hallados.append((_iso(m.get("ubicacion_fecha")), m["acta"], m["ubicacion_actual"]))
+                    h.append((_iso(m.get("ubicacion_fecha")), m["ubicacion_actual"]))
                 if m.get("estado_tramite"):
-                    hallados.append((_iso(m.get("consultado_en")), m["acta"], "Resolución " + m["estado_tramite"]
-                                     if m["estado_tramite"] in ("Denegada", "Concedida") else m["estado_tramite"]))
+                    h.append((_iso(m.get("consultado_en")), "Resolución " + m["estado_tramite"]
+                              if m["estado_tramite"] in ("Denegada", "Concedida") else m["estado_tramite"]))
             cur.execute(
                 """SELECT acta, texto, detectado_en FROM cartera_novedades
                    WHERE acta = ANY(%s) AND (texto ILIKE '%%dictamen%%' OR texto ILIKE '%%resoluci%%'
-                                             OR texto ILIKE '%%deneg%%')""", (list(por_acta),))
+                                             OR texto ILIKE '%%deneg%%')""", (actas,))
             for f in cur.fetchall():
-                hallados.append((_iso(f["texto"]) if re.search(r"\d{2}/\d{2}/\d{4}", f["texto"] or "")
-                                 else _iso(f["detectado_en"]), f["acta"], f["texto"]))
+                out.setdefault(str(f["acta"]), []).append(
+                    (_iso(f["texto"]) if re.search(r"\d{2}/\d{2}/\d{4}", f["texto"] or "") else _iso(f["detectado_en"]), f["texto"]))
             cur.execute("RELEASE SAVEPOINT res_inpi")
         except Exception as e:
             cur.execute("ROLLBACK TO SAVEPOINT res_inpi")
             print(f"[seguimientos] dictámenes del INPI: {e}")
-        for fecha, acta, texto in sorted(hallados, key=lambda h: h[0] or ""):
+        return out
+
+    def _resultado_de(hallados, desde_iso=""):
+        """El último dictamen o resolución de una lista [(fecha ISO, texto)] (desde una fecha, si se da)."""
+        import notificaciones_inpi as ni
+        ultimo = None
+        for fecha, texto in sorted(hallados, key=lambda h: h[0] or ""):
             res = ni.resultado_inpi(texto)
-            if not res:
+            if not res or (desde_iso and fecha and fecha < desde_iso):
                 continue
-            for t in por_acta.get(str(acta), []):
-                desde = t.get("contratacion")
-                if desde and fecha and fecha < _iso(tc.a_fecha(desde)):
-                    continue
-                t["resultado_inpi"] = {**res, "acta": acta, "texto": texto,
-                                       "fecha": (f"{fecha[8:10]}/{fecha[5:7]}/{fecha[:4]}" if len(fecha) == 10 else None)}
+            ultimo = {**res, "texto": texto,
+                      "fecha": (f"{fecha[8:10]}/{fecha[5:7]}/{fecha[:4]}" if len(fecha or "") == 10 else None)}
+        return ultimo
+
+    def _actas_relevantes(t):
+        """Las actas del trabajo de las que sale el resultado de la tarjeta (18/12/2026). En vista, oposición e
+        informe avanzado, solo las que tienen el problema: la principal y las otras con vista u oposición, no las
+        demás clases de la marca (MATEACIDO: la clase 41 concedida no es la de la vista; CAFE SALVA igual)."""
+        todas = [str(a) for a in [t.get("acta_efectiva"), *(t.get("actas_extra") or [])] if a]
+        if t.get("servicio") in ("vista", "oposicion", "informe_avanzado") and todas:
+            prob = {str(a) for a in (t.get("actas_problema") or [])}
+            return [todas[0]] + [a for a in todas[1:] if a in prob]
+        return todas
+
+    def _resultados_inpi(cur, filas):
+        """t["resultado_inpi"]: el último dictamen o resolución del INPI desde la contratación, en las actas
+        relevantes del trabajo (ver _actas_relevantes), para marcarlo en la tarjeta y en la ficha (27/11/2026,
+        MATEACIDO: «25/11/2026 Dictamen aconseja denegatoria fondo»)."""
+        relevantes = {t["id"]: _actas_relevantes(t) for t in filas}
+        hallados = _hallazgos_inpi(cur, sorted({a for v in relevantes.values() for a in v}))
+        for t in filas:
+            desde = tc.a_fecha(t.get("contratacion"))
+            desde_iso = desde.isoformat() if desde else ""
+            mejor = None
+            for a in relevantes[t["id"]]:
+                r = _resultado_de(hallados.get(a, []), desde_iso)
+                if r and (not mejor or (r.get("fecha") or "")[6:] + (r.get("fecha") or "")[3:5] + (r.get("fecha") or "")[:2]
+                          >= (mejor.get("fecha") or "")[6:] + (mejor.get("fecha") or "")[3:5] + (mejor.get("fecha") or "")[:2]):
+                    mejor = {**r, "acta": a}
+            if mejor:
+                t["resultado_inpi"] = mejor
+
+    def _estado_de_acta(m, hallados, sid):
+        """Etiqueta corta del resultado de cada acta en el expediente (18/12/2026): el dictamen o la resolución
+        si los hay; si no, concedida/denegada, vista u oposición (contestada o no) o «En trámite»."""
+        r = _resultado_de(hallados)
+        if r:
+            return {"texto": r["titulo"].replace("Resolución: ", "").capitalize() if r["titulo"].startswith("Resolución")
+                    else r["titulo"], "nivel": r["nivel"], "icono": r["icono"], "fecha": r.get("fecha")}
+        est = (m.get("estado_tramite") or "").strip()
+        if est == "Concedida":
+            return {"texto": "Concedida", "nivel": "verde", "icono": "🏅"}
+        if est == "Denegada":
+            return {"texto": "Denegada", "nivel": "rojo", "icono": "⛔"}
+        textos = " ".join(_t for _, _t in hallados).lower() + " " + str(m.get("detalle_oposicion") or "").lower()
+        contestada = re.search(r"contestaci[oó]n de (la )?vista|escrito de contestaci", textos) is not None
+        if m.get("tuvo_vista") or (sid == "vista" and m.get("con_problema")):
+            return ({"texto": "Vista contestada", "nivel": "ambar", "icono": "✉"} if contestada
+                    else {"texto": "Con vista", "nivel": "rojo", "icono": "👁"})
+        if m.get("tuvo_oposicion") or (sid in ("oposicion", "informe_avanzado") and m.get("con_problema")):
+            return {"texto": "Con oposición", "nivel": "ambar", "icono": "⚠"}
+        return {"texto": est or "En trámite", "nivel": "gris", "icono": "⏳"}
 
     def _clientes_con_vigilancia(cur, q=""):
         """Columna «Vigilancia marcaria» del tablero: los clientes activos que tienen la vigilancia contratada de
@@ -1277,7 +1326,44 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                         n["mostrar_acta"] = len(actas_t) > 1
                         novs.append(n)
                 novs.sort(key=lambda n: n["detectado_en"], reverse=True)
+                # 18/12/2026: las demás solicitudes de la misma marca del cliente (otras clases) también con su ficha
+                # completa, para ver de un vistazo cuántas actas hay y cómo está cada una.
+                ya = {str(a) for a in actas_t}
+                otras_sol = [m for m in solicitudes if str(m["acta"]) not in ya]
+                otras_marcas = []
+                if otras_sol:
+                    import cartera
+                    cur.execute(
+                        """SELECT acta, denominacion, tipo, clase, titular, fecha_presentacion, fecha_publicacion,
+                                  estado_tramite, fecha_concesion, numero_disposicion, fecha_vencimiento_marca,
+                                  tuvo_oposicion, detalle_oposicion, ultimo_movimiento, ultimo_movimiento_fecha,
+                                  consultado_en, agente, grilla_claves
+                           FROM cartera_marcas WHERE acta = ANY(%s)""", ([str(m["acta"]) for m in otras_sol],))
+                    leidas = {str(r["acta"]): dict(r) for r in cur.fetchall()}
+                    for m in otras_sol:
+                        r = leidas.get(str(m["acta"]))
+                        if r:
+                            r["boletin"] = cartera.boletin_publicacion(r.pop("grilla_claves", None))
+                            r["en_cartera"] = True
+                        else:
+                            r = {k: m.get(k) for k in ("acta", "denominacion", "tipo", "clase", "titular", "fecha_presentacion",
+                                                       "estado_tramite", "ultimo_movimiento", "ultimo_movimiento_fecha")}
+                            r["en_cartera"] = False
+                        r["para_copiar"] = m.get("para_copiar")
+                        r["fuera_del_trabajo"] = True
+                        otras_marcas.append(r)
+                # Etiqueta del resultado de cada acta (concedida, dictamen, vista contestada…) y cuáles tienen el problema
+                info_sol = {str(m["acta"]): m for m in solicitudes}
+                todas_actas = actas_t + [str(m["acta"]) for m in otras_marcas]
+                hall = _hallazgos_inpi(cur, todas_actas)
+                datos_acta = {str(x["acta"]): x for x in [marca or {}, *marcas_extra, *otras_marcas] if x and x.get("acta")}
+                estados = {}
+                for a in todas_actas:
+                    m = {**(info_sol.get(a) or {}), **(datos_acta.get(a) or {})}
+                    m["con_problema"] = (info_sol.get(a) or {}).get("con_problema") or a in {str(x) for x in (t.get("actas_problema") or [])}
+                    estados[a] = {**_estado_de_acta(m, hall.get(a, []), t["servicio"]), "con_problema": bool(m["con_problema"])}
                 expediente = {"acta": t["acta_efectiva"], "automatica": bool(t.get("acta_auto")),
+                              "otras_marcas": otras_marcas, "estados": estados,
                               "en_cartera": bool(marca), "marca": marca, "marcas_extra": marcas_extra,
                               "novedades": novs[:40],
                               # «MÁS (clase 36, acta 4790681, MIXTA)», para el botón de copiar al lado del acta

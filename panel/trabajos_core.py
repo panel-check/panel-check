@@ -533,6 +533,9 @@ TABLAS = [
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS viene_de INTEGER REFERENCES trabajos(id) ON DELETE SET NULL",
     # 03/12/2026: plazo de la vista elegido a mano ("30c" = 30 días corridos, "10h" = 10 días hábiles; NULL = automático)
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS plazo_vista TEXT",
+    # 18/12/2026: vista/oposición/informe: las actas del trabajo que tienen el problema (la vista o la oposición).
+    # El resultado del INPI de la tarjeta sale solo de esas (no de otra clase de la marca ya concedida).
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS actas_problema TEXT[]",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_trabajos_alerta ON trabajos(alerta_id) WHERE alerta_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_trabajos_estado ON trabajos(estado)",
     """CREATE TABLE IF NOT EXISTS trabajos_bitacora (

@@ -797,15 +797,26 @@ function bloqueExpediente(d) {
   } else if (!ex.en_cartera) {
     datos = `<p class="sg-exp-aviso">Acta <b>${linkActa(ex.acta)}</b>. Esta marca todavía no está en Clientes → Marcas, por eso no hay datos del INPI. Agregala ahí (en la ficha del cliente) y el expediente se completa solo.</p>`;
   } else {
-    // Una ficha de datos por acta, ordenadas por clase (30/11/2026, ITERRA: primero la 35 y después la 42).
+    // Una ficha de datos por acta (18/12/2026): TODAS las solicitudes de la marca, con la etiqueta del resultado de
+    // cada una. Primero la principal y las que tienen la vista u oposición del trabajo; después las demás clases
+    // (cada grupo por clase, 30/11/2026 ITERRA: primero la 35 y después la 42).
     const celda = (k, v) => (v ? `<div><span>${k}</span><b>${esc(v)}</b></div>` : "");
+    const estados = ex.estados || {};
     const principal = { ...ex.marca, en_cartera: true, para_copiar: ex.para_copiar, principal: true };
-    const todas = [principal, ...(ex.marcas_extra || [])]
-      .sort((a, b) => (Number(a.clase) || 99) - (Number(b.clase) || 99));
+    const porClase = (a, b) => (Number(a.clase) || 99) - (Number(b.clase) || 99);
+    const conProb = (m) => m.principal || (estados[m.acta] || {}).con_problema;
+    const delTrabajo = [principal, ...(ex.marcas_extra || [])];
+    const todas = [principal, ...delTrabajo.slice(1).filter(conProb).sort(porClase),
+      ...delTrabajo.slice(1).filter((m) => !conProb(m)).sort(porClase), ...(ex.otras_marcas || []).sort(porClase)];
     const varias = todas.length > 1;
+    const tag = (m) => { const e = estados[m.acta]; return e ? `<span class="sg-acta-tag ${esc(e.nivel)}">${e.icono} ${esc(e.texto)}${e.fecha ? ` · ${esc(e.fecha.slice(0, 5))}` : ""}</span>` : ""; };
+    const rol = (m) => m.principal ? (t.servicio === "vista" ? "principal · la de la vista" : t.servicio === "oposicion" || t.servicio === "informe_avanzado" ? "principal · la del problema" : "principal")
+      : m.fuera_del_trabajo ? "otra clase de la marca (no está en este trabajo)" : conProb(m) ? `también con ${t.servicio === "vista" ? "vista" : "oposición"}` : "otra clase del trabajo";
+    const resumen = varias ? `<div class="sg-actas-resumen"><b>${todas.length} actas de ${esc(t.marca)}</b>
+      <ul>${todas.map((m) => `<li><a href="#acta-${esc(m.acta)}" data-ir-acta="${esc(m.acta)}">Cl. ${esc(m.clase ?? "—")} · ${esc(m.acta)}</a>${m.principal ? ' <small class="sg-sol-ppal">principal</small>' : ""} ${tag(m)}</li>`).join("")}</ul></div>` : "";
     const ficha = (m) => !m.en_cartera
-      ? `<p class="sg-exp-aviso">Acta <b>${linkActa(m.acta)}</b>: todavía no está en Clientes → Marcas, por eso no hay datos del INPI. Agregala en la ficha del cliente y se completa sola.</p>`
-      : `${varias ? `<div class="sg-exp-subtit">Clase ${esc(m.clase ?? "—")} · Acta ${esc(m.acta)}</div>` : ""}<div class="sg-exp-datos">
+      ? `${varias ? `<div class="sg-exp-subtit" id="acta-${esc(m.acta)}">Clase ${esc(m.clase ?? "—")} · Acta ${esc(m.acta)} ${tag(m)}<small class="sg-acta-rol">${esc(rol(m))}</small></div>` : ""}<p class="sg-exp-aviso">Acta <b>${linkActa(m.acta)}</b>${m.estado_tramite || m.ultimo_movimiento ? ` · ${esc(m.estado_tramite || m.ultimo_movimiento)}` : ""}: todavía no está en Clientes → Marcas, por eso no hay más datos del INPI. Agregala en la ficha del cliente y se completa sola.</p>`
+      : `${varias ? `<div class="sg-exp-subtit" id="acta-${esc(m.acta)}">Clase ${esc(m.clase ?? "—")} · Acta ${esc(m.acta)} ${tag(m)}<small class="sg-acta-rol">${esc(rol(m))}</small></div>` : `<div class="sg-exp-unica">${tag(m)}</div>`}<div class="sg-exp-datos">
       <div><span>Acta</span><b>${linkActa(m.acta)}${m.para_copiar ? botonCopiar(m.para_copiar) : ""}${m.principal && ex.automatica ? ` <small class="sg-quieto">(vinculada sola por el nombre)</small>` : ""}</b>
         <small class="sg-acta-links"><a href="#" data-grilla-inpi="${esc(m.acta)}">Grilla digital ↗</a></small></div>
       ${celda("Estado del trámite", m.estado_tramite)}
@@ -816,9 +827,11 @@ function bloqueExpediente(d) {
       ${celda("Concedida", m.fecha_concesion && fecha(m.fecha_concesion))}
       ${m.tuvo_oposicion ? `<div data-opo-celda="${esc(m.acta)}"><span>Oposición / vista</span><b>${esc(detalleOposicion(m.detalle_oposicion))}</b></div>` : ""}
     </div>${m.tuvo_oposicion ? `<div class="sg-ver-opo"><button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-ver-opo="${esc(m.acta)}">Ver detalle</button></div>` : ""}`;
-    datos = todas.map(ficha).join("");
+    datos = resumen + todas.map(ficha).join("");
   }
-  return `<div class="sg-bloque"><h3>📂 Expediente y bitácora</h3>${avisoResultado(d)}${datos}${listaSolicitudes(d)}
+  // con el expediente a la vista, todas las solicitudes ya están arriba con su ficha: la lista plegada sobra
+  const lista = ex && ex.en_cartera ? "" : listaSolicitudes(d);
+  return `<div class="sg-bloque"><h3>📂 Expediente y bitácora</h3>${avisoResultado(d)}${datos}${lista}
     <form class="sg-nota-nueva" id="form-nota"><textarea id="nota-texto" rows="1" placeholder="Agregar una nota… (@ para avisarle a alguien)" title="Enter: salto de línea · Cmd/Ctrl + Enter: guardar · *texto* en negrita · @usuario le avisa en su campanita" maxlength="50000"></textarea>
       <button type="submit" class="sg-btn sg-btn-mini">Agregar</button></form>
     ${lineaTiempo(d)}</div>`;
@@ -1893,3 +1906,11 @@ document.addEventListener("click", (ev) => {
     history.replaceState(null, "", "/seguimientos");
   }
 })();
+
+// Resumen de actas del expediente: el clic baja hasta la ficha de esa acta (18/12/2026)
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("[data-ir-acta]");
+  if (!a) return;
+  ev.preventDefault();
+  document.getElementById(`acta-${a.dataset.irActa}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
