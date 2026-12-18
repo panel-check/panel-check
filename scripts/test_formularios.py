@@ -9,7 +9,7 @@ import formularios_core as fc  # noqa: E402
 
 BASE = {
     "email": "a@b.com", "nombre": "Gómez María", "nacionalidad": "Argentina", "dni": "30111222",
-    "cuit": "27301112229", "domicilio": "Calle 1", "localidad": "CABA", "provincia": "Buenos Aires",
+    "cuit": "27301112229", "condicion_fiscal": "Monotributista", "domicilio": "Calle 1", "localidad": "CABA", "provincia": "Buenos Aires",
     "codigo_postal": "1000", "estado_civil": "Soltero/a", "sexo": "Femenino", "cantidad_titulares": "1",
 }
 NUEVA = {"servicio": fc.SERVICIO_NUEVA, "empresa_nombre": "Luna", "rubro": "Gastronomía",
@@ -154,7 +154,7 @@ class ServicioPersonaFisica(unittest.TestCase):
             self.assertIn("únicamente si te pedimos que vuelvas a completar", serv["opciones"][-1])
 
 
-JURIDICA = {"email": "a@b.com", "nombre": "Luna S.R.L.", "cuit": "30712345678", "firmante_nombre": "Gómez María",
+JURIDICA = {"email": "a@b.com", "nombre": "Luna S.R.L.", "cuit": "30712345678", "condicion_fiscal": "Responsable Inscripto", "firmante_nombre": "Gómez María",
             "firmante_cargo": "Socia gerente", "domicilio": "Calle 1, CABA", "provincia": "Ciudad Autónoma de Buenos Aires"}
 DOCS = {"constancia_cuit": ("c.png", "image/png", PNG), "estatuto": ("e.png", "image/png", PNG)}
 

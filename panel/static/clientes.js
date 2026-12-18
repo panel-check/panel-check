@@ -507,7 +507,7 @@ function camposClienteHtml(c = {}, { sinNotas = false } = {}) {
 
 // Datos que completa el cliente en el formulario web (también editables a mano).
 const CAMPOS_EXTRA = [
-  ["dni", "DNI"], ["sexo", "Sexo (Masculino / Femenino / Otro)"], ["nacionalidad", "Nacionalidad"], ["domicilio", "Domicilio"], ["localidad", "Localidad"],
+  ["condicion_fiscal", "Condición fiscal ante ARCA"], ["dni", "DNI"], ["sexo", "Sexo (Masculino / Femenino / Otro)"], ["nacionalidad", "Nacionalidad"], ["domicilio", "Domicilio"], ["localidad", "Localidad"],
   ["provincia", "Provincia"], ["codigo_postal", "Código postal"], ["domicilio_comercial", "Domicilio comercial"],
   ["estado_civil", "Estado civil"], ["conyuge_nombre", "Cónyuge (nombre y apellido)"], ["conyuge_dni", "DNI del cónyuge"],
   ["firmante_nombre", "Firmante (persona jurídica)"], ["firmante_cargo", "Cargo del firmante"],
