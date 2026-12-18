@@ -151,8 +151,13 @@ def crear_router(verificar_login, conexion, crm=None) -> APIRouter:
         if not f:  # marca cargada después del último recálculo de claves: por CUIT
             cur.execute("SELECT titular FROM marcas WHERE trim(cuit) = %s AND coalesce(titular, '') <> '' LIMIT 1", (clave,))
             f = cur.fetchone()
-        if not f:
-            raise HTTPException(status_code=404, detail="No se encontró ese lead")
+        if not f:  # titular vacío (por ejemplo, el nombre quedó mal cargado en el INPI): alcanza con que el lead tenga marcas
+            cur.execute("SELECT m.denominacion FROM marcas m LEFT JOIN crm_claves cc ON cc.acta = m.acta "
+                        "WHERE cc.clave = %s OR trim(m.cuit) = %s LIMIT 1", (clave, clave))
+            m = cur.fetchone()
+            if not m:
+                raise HTTPException(status_code=404, detail="No se encontró ese lead")
+            return {"cliente_id": None, "lead_clave": clave, "nombre": clave}
         return {"cliente_id": None, "lead_clave": clave, "nombre": " ".join(f["titular"].split())}
 
     def _guardar(cur, dn, tipo, marca, datos, usuario, codigo) -> int:
