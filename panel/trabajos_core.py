@@ -287,6 +287,47 @@ def hoy_ar():
     return _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=-3))).date()
 
 
+# Oposición: etapas del contacto con el oponente (18/12/2026)
+ETAPA_OPO_CONTACTO, ETAPA_OPO_NEGOCIANDO, ETAPA_OPO_ACUERDO = 5, 6, 7
+DIAS_ANTES_DEL_PLAZO = 3   # el último recordatorio cae, como tarde, 3 días antes del fin de los 3 meses
+
+
+def intervalo_oponente(dias_al_vencimiento):
+    """Cada cuántos días preguntar si respondió el oponente: 10 días; con menos de un mes de plazo, 5; con menos
+    de 10 días, 2."""
+    if dias_al_vencimiento is None or dias_al_vencimiento > 30:
+        return 10
+    if dias_al_vencimiento > 10:
+        return 5
+    return 2
+
+
+def recordatorio_oponente(t, hoy):
+    """Oposición con el oponente contactado y sin respuesta (18/12/2026): cuándo toca preguntar «¿respondió?» y
+    mandar otro follow-up al primer mail. Se cuenta desde el último mail (el primer contacto o el último
+    follow-up) y se acorta a medida que se acerca el fin de los 3 meses de negociación. → None o dict."""
+    if t.get("servicio") != "oposicion" or (t.get("estado") or "activo") != "activo":
+        return None
+    contacto = a_fecha(t.get("oponente_contacto"))
+    if not contacto or t.get("oponente_respondio") or (t.get("etapa") or 0) >= ETAPA_OPO_ACUERDO:
+        return None
+    hoy = a_fecha(hoy) or _dt.date.today()
+    fus = sorted({f for f in (a_fecha(x) for x in (t.get("oponente_followups") or [])) if f})
+    base = max([contacto, *fus])
+    vence = a_fecha(t.get("vencimiento"))
+    dias_venc = (vence - hoy).days if vence else None
+    inter = intervalo_oponente(dias_venc)
+    prox = base + _dt.timedelta(days=inter)
+    if vence:
+        tope = vence - _dt.timedelta(days=DIAS_ANTES_DEL_PLAZO)
+        if base < tope < prox:
+            prox = tope   # un último empujón antes de que se termine el plazo
+    return {"contacto": contacto.isoformat(), "followups": [f.isoformat() for f in fus], "base": base.isoformat(),
+            "proxima": prox.isoformat(), "debido": hoy >= prox, "intervalo": inter,
+            "dias_sin_respuesta": (hoy - contacto).days, "dias_desde_ultimo": (hoy - base).days,
+            "dias_al_vencimiento": dias_venc}
+
+
 def a_fecha(v):
     if v is None or v == "":
         return None
@@ -479,6 +520,7 @@ def completar(t, hoy=None):
     t["plazo_texto"] = texto or _plazo_texto(s.get("plazo"))
     t["vencimiento"] = vencimiento(t.get("servicio"), t.get("notificacion"), presentar, t.get("contratacion"), plazos)
     t["vence_presentar"] = bool(nos_oponemos and not t.get("notificacion") and t["vencimiento"])
+    t["recordatorio_oponente"] = recordatorio_oponente(t, hoy)
     t["alerta"] = alerta(t.get("servicio"), t.get("notificacion"), t.get("estado") or "activo", hoy, etapa,
                          presentar, nos_oponemos, t.get("contratacion"), plazos)
     if t.get("servicio") == "informe_avanzado":
@@ -536,6 +578,10 @@ TABLAS = [
     # 18/12/2026: vista/oposición/informe: las actas del trabajo que tienen el problema (la vista o la oposición).
     # El resultado del INPI de la tarjeta sale solo de esas (no de otra clase de la marca ya concedida).
     "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS actas_problema TEXT[]",
+    # 18/12/2026: oposición, contacto con el oponente: primer contacto, follow-ups mandados y cuándo respondió
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS oponente_contacto DATE",
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS oponente_followups DATE[]",
+    "ALTER TABLE trabajos ADD COLUMN IF NOT EXISTS oponente_respondio DATE",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_trabajos_alerta ON trabajos(alerta_id) WHERE alerta_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_trabajos_estado ON trabajos(estado)",
     """CREATE TABLE IF NOT EXISTS trabajos_bitacora (
