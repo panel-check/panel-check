@@ -2806,7 +2806,11 @@ def marcas_por_actas(actas: str = Query(...), _: str = Depends(verificar_login))
     with conexion() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(f"SELECT {COLUMNAS_MARCA} FROM marcas WHERE acta = ANY(%s)", (lista,))
-            return {"rows": cur.fetchall()}
+            filas = [dict(f) for f in cur.fetchall()]
+    # 18/12/2026 (LOLEICO, 2 oposiciones): `marcas` guarda UNA sola oposición; se suman TODAS las ya verificadas
+    # en el INPI (las que el popup va a buscar solo si todavía no se verificaron).
+    _completar_oposiciones_verificadas(filas)
+    return {"rows": filas}
 
 
 @app.get("/api/marcas/buscar-marca")

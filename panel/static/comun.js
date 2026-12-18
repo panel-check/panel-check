@@ -481,10 +481,55 @@ function _bloqueOposicionVerificada(i, n) {
     </div>`;
 }
 
-function abrirModalOposicion(acta) {
+// 18/12/2026 (LOLEICO tenía 2 oposiciones y el popup mostraba 1): la tabla `marcas` guarda una sola oposición.
+// Si las de esa acta todavía no se verificaron en el INPI (o la verificación tiene más de 3 días), el popup las
+// busca todas en el INPI al abrirse (lo mismo que «Verificar en INPI» de Análisis de marca, que las guarda) y se
+// vuelve a armar con todas. También hay un botón para volver a buscarlas.
+const _DIAS_VERIFICACION_OPOSICIONES = 3;
+const _verificandoOposiciones = new Set();
+function _verificacionVieja(row) {
+  if (!_oposicionesVerificadas(row)) return true;
+  const t = Date.parse(row.oposiciones_verificadas_en || "");
+  return !t || Date.now() - t > _DIAS_VERIFICACION_OPOSICIONES * 86400000;
+}
+async function verificarOposicionesInpi(acta, aMano) {
+  if (_verificandoOposiciones.has(acta)) return;
+  _verificandoOposiciones.add(acta);
+  const nota = document.getElementById("mo-verificando");
+  if (nota) nota.innerHTML = "🔎 Buscando en el INPI todas las oposiciones de esta acta…";
+  try {
+    const r = await fetch(`/api/analisis-marca/${encodeURIComponent(acta)}/oposiciones`, { method: "POST", credentials: "include" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || `Error ${r.status}`);
+    const f = await fetch(`/api/marcas/por-actas?actas=${encodeURIComponent(acta)}`, { credentials: "include" });
+    const fila = ((await f.json()).rows || [])[0];
+    const modal = document.getElementById("modal-oposicion");
+    const abierto = modal && modal.classList.contains("abierto") && document.getElementById("modal-oposicion-contenido").dataset.acta === String(acta);
+    if (fila && _oposicionesVerificadas(fila)) {
+      window._filasOposicion[acta] = { ...window._filasOposicion[acta], ...fila };
+      if (typeof filasOpo !== "undefined" && filasOpo) filasOpo[acta] = window._filasOposicion[acta];   // caché de Seguimientos
+      if (abierto) abrirModalOposicion(acta, true);
+    } else if (abierto) {
+      const n = document.getElementById("mo-verificando");
+      if (n) n.innerHTML = `No se pudieron confirmar las oposiciones en el INPI${j.aviso ? ` (${_escapeHtml(j.aviso)})` : ""}. Puede haber más de una: mirá el expediente.`;
+    }
+  } catch (e) {
+    const n = document.getElementById("mo-verificando");
+    if (n) n.innerHTML = `No se pudo consultar el INPI (${_escapeHtml(e.message)}). Puede haber más de una oposición: mirá el expediente.`;
+  } finally {
+    _verificandoOposiciones.delete(acta);
+  }
+}
+
+function abrirModalOposicion(acta, yaVerificado) {
   const row = window._filasOposicion[acta];
   if (!row) return;
   _asegurarModalOposicion();
+  document.getElementById("modal-oposicion-contenido").dataset.acta = String(acta);
+  const buscar = !yaVerificado && _verificacionVieja(row);
+  const notaVerif = `<p class="mo-doc" id="mo-verificando">${buscar ? "🔎 Buscando en el INPI todas las oposiciones de esta acta…" : ""}
+    <button type="button" class="mo-reverificar" onclick="verificarOposicionesInpi('${_idSeguro(row.acta)}', true)" title="Volver a leer en el INPI todas las oposiciones de esta acta">↻ Volver a buscar en el INPI</button></p>`;
+  if (buscar) setTimeout(() => verificarOposicionesInpi(row.acta), 0);
 
   const doc = row.oponente_tipo_doc && row.oponente_numero_doc
     ? `${row.oponente_tipo_doc} ${row.oponente_numero_doc}` : "";
@@ -540,6 +585,7 @@ function abrirModalOposicion(acta) {
       ${estadoHtml}${badgeRepresentacion}
       <p class="mo-verificado">✔ ${verificadas.length} oposición${verificadas.length === 1 ? "" : "es"} verificada${verificadas.length === 1 ? "" : "s"} en INPI${cuando ? ` el ${cuando}` : ""}.</p>
       ${verificadas.map((i, idx) => _bloqueOposicionVerificada(i, idx + 1)).join("")}
+      ${notaVerif}
     `;
     contenido.innerHTML = `<h3>⚠ Oposición — acta ${_escapeHtml(row.acta)}</h3>${cuerpo}`;
     document.getElementById("modal-oposicion").classList.add("abierto");
@@ -551,6 +597,7 @@ function abrirModalOposicion(acta) {
       ${row.oponente_nombre ? `<p class="mo-oponente"><strong>${_escapeHtml(row.oponente_nombre)}</strong>${identificacion ? ` <span class="mo-doc">(${_escapeHtml(identificacion)})</span>` : ""}</p>` : ""}
       ${row.fundamento_oposicion ? `<p class="mo-fundamento">${_escapeHtml(row.fundamento_oposicion)}</p>` : ""}
       <div id="mo-marca-oponente">Buscando la marca del oponente…</div>
+      ${notaVerif}
     `;
   } else {
     // No se pudo bajar/parsear el Formulario de esta oposición (pasa en
@@ -565,6 +612,7 @@ function abrirModalOposicion(acta) {
       el trámite no tiene un Formulario propio listado en Grilla Digital, o no se pudo descargar.
       ${fecha ? `Se detectó un ingreso de "Opo. de Marcas" el ${fecha}.` : ""}</p>
       <a class="link-acta" href="javascript:void(0)" onclick="abrirActa('${_idSeguro(row.acta)}')">Ver expediente completo en INPI ↗</a>
+      ${notaVerif}
     `;
   }
 
