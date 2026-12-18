@@ -396,6 +396,20 @@ La idea es que puedas revisar el informe con tranquilidad y coordinemos una llam
 Quedamos a disposición.
 
 ¡Saludos!"""},
+    # 18/12/2026: follow-up al oponente que no respondió el primer mail (ver «Contacto con el oponente» en la ficha)
+    {"clave": "panel:opo-followup-oponente", "servicio": "oposicion", "para_etapa": 5, "canal": "mail", "orden": 4,
+     "titulo": "Oposición: follow-up al oponente",
+     "asunto": "Seguimiento – Oposición a la marca [marca] (acta [acta])",
+     "cuando": "Cuando el panel pregunta «¿Respondió el oponente?» y la respuesta es no: responderlo sobre el primer mail que se le mandó.",
+     "cuerpo": """Estimados, buenos días:
+
+Les escribo para retomar el mail que les enviamos el [fecha del primer contacto] en relación con la oposición presentada contra la solicitud de marca [marca] (clase [clase], acta [acta]).
+
+Nos interesa avanzar en una solución amistosa que resulte conveniente para ambas partes, antes del vencimiento del plazo de negociación.
+
+Quedamos atentos a su respuesta.
+
+Saludos cordiales."""},
     {"clave": "panel:vista-envio-informe-avanzado", "servicio": "vista", "para_etapa": 4, "canal": "mail", "orden": 2.5,
      "titulo": "Vista: envío del informe avanzado",
      "asunto": "Informe de Vista Avanzado – [marca]",

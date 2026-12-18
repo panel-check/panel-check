@@ -100,6 +100,11 @@ class TrabajoCambios(BaseModel):
     plazo_vista: Optional[str] = None   # "30c" | "10h" | "" (automático)
 
 
+class AccionOponente(BaseModel):
+    accion: str                     # contacto | followup | respondio | sin_respuesta | quitar_followup
+    fecha: Optional[str] = None     # AAAA-MM-DD; por defecto, hoy
+
+
 class OrdenColumnas(BaseModel):
     orden: Optional[list[str]] = None
 
@@ -1498,6 +1503,52 @@ def crear_router(verificar_login, conexion) -> APIRouter:
                         "modificado_por = %s WHERE id = %s", (len(tc.servicio("informe_avanzado")["etapas"]), usuario, tid))
             conn.commit()
             return {"id": nid, "trabajo": _uno(cur, nid)}
+
+    @router.post("/api/trabajos/{tid}/oponente")
+    def oponente(tid: int, body: AccionOponente, usuario: str = Depends(verificar_login)):
+        """Oposición: contacto con el oponente (18/12/2026). contacto = fecha del primer mail (pasa a «Contacto con
+        el oponente»); followup = se le mandó otro mail porque no respondió; respondio = respondió (pasa a
+        «Negociando»); sin_respuesta = deshace «respondió»; quitar_followup = borra un follow-up cargado por error."""
+        f = _fecha(body.fecha, "fecha") if body.fecha else tc.hoy_ar()
+        f = tc.a_fecha(f)
+        with conexion() as conn, rcur(conn) as cur:
+            t = _uno(cur, tid)
+            if t.get("servicio") != "oposicion":
+                raise HTTPException(status_code=400, detail="Solo para trabajos de oposición")
+            ff = f.strftime("%d/%m/%Y")
+            if body.accion == "contacto":
+                cur.execute("UPDATE trabajos SET oponente_contacto = %s, etapa = GREATEST(COALESCE(etapa, 0), %s), "
+                            "modificado_en = now(), modificado_por = %s WHERE id = %s",
+                            (f, tc.ETAPA_OPO_CONTACTO, usuario, tid))
+                texto = (f"Primer contacto con el oponente: {ff}." if not t.get("oponente_contacto")
+                         else f"Fecha del primer contacto con el oponente cambiada a {ff}.")
+            elif body.accion == "followup":
+                if not t.get("oponente_contacto"):
+                    raise HTTPException(status_code=400, detail="Primero cargá la fecha del primer contacto")
+                fus = sorted({*(tc.a_fecha(x) for x in (t.get("oponente_followups") or [])), f})
+                cur.execute("UPDATE trabajos SET oponente_followups = %s, modificado_en = now(), modificado_por = %s WHERE id = %s",
+                            (fus, usuario, tid))
+                texto = f"Follow-up {len(fus)} al oponente ({ff}): sin respuesta desde el primer contacto."
+            elif body.accion == "quitar_followup":
+                fus = [x for x in (tc.a_fecha(x) for x in (t.get("oponente_followups") or [])) if x and x != f]
+                cur.execute("UPDATE trabajos SET oponente_followups = %s, modificado_en = now(), modificado_por = %s WHERE id = %s",
+                            (fus or None, usuario, tid))
+                texto = f"Follow-up al oponente del {ff} borrado."
+            elif body.accion == "respondio":
+                cur.execute("UPDATE trabajos SET oponente_respondio = %s, etapa = GREATEST(COALESCE(etapa, 0), %s), "
+                            "modificado_en = now(), modificado_por = %s WHERE id = %s",
+                            (f, tc.ETAPA_OPO_NEGOCIANDO, usuario, tid))
+                texto = f"El oponente respondió ({ff})."
+            elif body.accion == "sin_respuesta":
+                cur.execute("UPDATE trabajos SET oponente_respondio = NULL, modificado_en = now(), modificado_por = %s WHERE id = %s",
+                            (usuario, tid))
+                texto = "Se deshizo «el oponente respondió»: vuelven los recordatorios."
+            else:
+                raise HTTPException(status_code=400, detail="Acción desconocida")
+            cur.execute("INSERT INTO trabajos_bitacora (trabajo_id, fecha, texto, usuario) VALUES (%s, %s, %s, %s)",
+                        (tid, tc.hoy_ar(), texto, usuario))
+            conn.commit()
+            return {"ok": True, "trabajo": _uno(cur, tid)}
 
     @router.put("/api/trabajos/{tid}")
     def cambiar(tid: int, body: TrabajoCambios, usuario: str = Depends(verificar_login)):

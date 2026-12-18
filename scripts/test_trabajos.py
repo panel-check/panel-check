@@ -596,5 +596,28 @@ class PlazoVista(unittest.TestCase):
         self.assertEqual(t["vencimiento"], dt.date(2027, 3, 2))
 
 
+class RecordatorioOponente(unittest.TestCase):
+    """18/12/2026: oposición, «¿respondió el oponente?» cada 10/5/2 días según el plazo de 3 meses."""
+    T = {"servicio": "oposicion", "estado": "activo", "etapa": 5, "oponente_contacto": "2026-12-01", "vencimiento": "2027-02-04"}
+
+    def test_cada_10_dias_desde_el_primer_contacto(self):
+        r = tc.recordatorio_oponente(dict(self.T), "2026-12-05")
+        self.assertEqual(r["proxima"], "2026-12-11"); self.assertFalse(r["debido"])
+        self.assertTrue(tc.recordatorio_oponente(dict(self.T), "2026-12-11")["debido"])
+
+    def test_se_cuenta_desde_el_ultimo_followup_y_se_acorta_cerca_del_plazo(self):
+        t = dict(self.T, oponente_followups=["2027-01-10"])
+        r = tc.recordatorio_oponente(t, "2027-01-12")   # quedan 23 días: cada 5
+        self.assertEqual((r["intervalo"], r["proxima"]), (5, "2027-01-15"))
+        t = dict(self.T, oponente_followups=["2027-01-30"])
+        self.assertEqual(tc.recordatorio_oponente(t, "2027-01-31")["proxima"], "2027-02-01")   # 3 días antes del fin
+
+    def test_sin_recordatorio_si_respondio_o_ya_hay_acuerdo(self):
+        self.assertIsNone(tc.recordatorio_oponente(dict(self.T, oponente_respondio="2026-12-08"), "2026-12-20"))
+        self.assertIsNone(tc.recordatorio_oponente(dict(self.T, etapa=7), "2026-12-20"))
+        self.assertIsNone(tc.recordatorio_oponente(dict(self.T, oponente_contacto=None), "2026-12-20"))
+        self.assertIsNone(tc.recordatorio_oponente(dict(self.T, servicio="vista"), "2026-12-20"))
+
+
 if __name__ == "__main__":
     unittest.main()

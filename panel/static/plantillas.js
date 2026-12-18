@@ -100,6 +100,7 @@
       "acta": c.acta, "tipo": c.tipo ? capital(c.tipo) : "", "oponente": c.oponente,
       "fecha de publicacion": fechaCorta(c.fecha_publicacion), "fecha de concesion": fechaCorta(c.fecha_concesion),
       "fecha de vencimiento": fechaCorta(c.fecha_vencimiento),
+      "fecha del primer contacto": fechaCorta(c.fecha_contacto_oponente),
       "fecha 5 ano": sumarAnios(c.fecha_concesion, 5), "fecha 6 ano": sumarAnios(c.fecha_concesion, 6),
     };
     for (const k of Object.keys(v)) if (v[k] === undefined || v[k] === null) v[k] = "";

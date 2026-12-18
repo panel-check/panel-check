@@ -145,6 +145,7 @@ function tarjeta(t) {
     <div class="cliente">${esc(t.cliente)}${t.sin_cargo ? ` <span class="sg-sin-cargo" title="Trámite sin cargo: no se cobró seña">Sin cargo</span>` : ""}${t.informe_sobre_nombre ? ` <span class="sg-sin-cargo sg-inf-av" title="Informe avanzado por ${esc(t.informe_sobre_nombre.toLowerCase())}: ${esc(t.informe_precio_texto)}, se descuenta si contrata el servicio completo">${esc(t.informe_sobre_nombre)} · ${esc(t.informe_precio_texto)}</span>` : ""}</div>
     ${t.nos_oponemos ? `<div class="sg-contra" title="Oposición que presentamos nosotros (sale de una alerta de vigilancia)">Nos oponemos a <b>${esc(t.contraparte || "marca nueva")}</b></div>` : ""}
     ${t.resultado_inpi ? `<div class="sg-resultado ${esc(t.resultado_inpi.nivel)}" title="${esc(t.resultado_inpi.explicacion)} (acta ${esc(t.resultado_inpi.acta)})">${t.resultado_inpi.icono} ${esc(t.resultado_inpi.titulo)}${t.resultado_inpi.fecha ? ` · ${esc(t.resultado_inpi.fecha.slice(0, 5))}` : ""}</div>` : ""}
+    ${chipOponente(t)}
     <div class="fila">${t.alerta?.nivel === "ninguno" ? `<span class="contratado">Contratado el ${fecha(t.contratacion)}</span>` : chipAlerta(t.alerta) + venc}${inf}</div>
     <div class="sg-avance"><div class="barra">${barra}</div>
       <div class="txt"><span><b>${esc(t.etapa_nombre)}</b>${t.etapas_total ? ` · ${t.etapa}/${t.etapas_total}` : ""}</span>${acta}</div></div>
@@ -1205,6 +1206,7 @@ function pintarFicha(d) {
       <div class="sg-bloque"><h3>Etapas <span class="der">${r ? `Estado: <b class="sg-estado-${esc(r.nivel)}">${r.icono} ${esc(r.titulo)}</b>` : t.proxima_etapa ? `Sigue: <b>${esc(t.proxima_etapa)}</b>` : "✓ Todas completas"}</span></h3>
         <ol class="sg-pasos">${pasos}</ol>${bloqueInpi}</div>
       ${bloqueDecisionInforme(d)}
+      ${bloqueOponente(d)}
       ${bloqueFormularios(d)}
       ${bloqueDocumentos(d)}
       ${bloqueInformes(d)}
@@ -1511,6 +1513,13 @@ document.addEventListener("click", async (ev) => {
     const n = Number(el.dataset.etapa);
     const actual = Number($("ficha").querySelector(".sg-paso.actual")?.dataset.etapa || 0);
     const nueva = n === actual ? n - 1 : n;
+    // Oposición (18/12/2026): al marcar «Contacto con el oponente» se pide la fecha del primer mail al oponente
+    const tf = sg.ficha?.trabajo;
+    if (tf && tf.servicio === "oposicion" && nueva === ETAPA_OPO_CONTACTO && !tf.oponente_contacto) {
+      const f = pedirFecha("¿Qué día le escribieron al oponente por primera vez? (dd/mm/aaaa)");
+      if (f === null) return;
+      return accionOponente("contacto", f);
+    }
     // Se marca al instante; el guardado y el refresco van por detrás.
     $("ficha").querySelectorAll(".sg-paso").forEach((li) => {
       const k = Number(li.dataset.etapa);
@@ -1780,6 +1789,7 @@ function contextoMail() {
     fecha_publicacion: ex.fecha_publicacion, fecha_concesion: ex.fecha_concesion, fecha_vencimiento: ex.fecha_vencimiento_marca,
     // cuántas oposiciones / vistas (para elegir singular o plural en las plantillas); hoy solo lo sabe el informe avanzado
     oposiciones: t.informe_oposiciones || null, vistas: t.informe_vistas || null,
+    fecha_contacto_oponente: t.oponente_contacto || null,
   };
 }
 document.addEventListener("click", (ev) => {
@@ -1913,4 +1923,91 @@ document.addEventListener("click", (ev) => {
   if (!a) return;
   ev.preventDefault();
   document.getElementById(`acta-${a.dataset.irActa}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+// ── Oposición: contacto con el oponente (18/12/2026) ─────────────────────────────────────────────────────────
+// Se carga la fecha del primer mail al oponente; cada tanto el panel pregunta si respondió (cada 10 días desde el
+// último mail; con menos de un mes de plazo, cada 5; con menos de 10 días, cada 2, y uno último 3 días antes del
+// fin de los 3 meses). Si no respondió, se le manda un follow-up al primer mail y se anota; si respondió, pasa a
+// «Negociando» y se terminan los recordatorios.
+const ETAPA_OPO_CONTACTO = 5;
+function hoyISO() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function pedirFecha(pregunta) {
+  const h = hoyISO();
+  const r = prompt(pregunta, `${h.slice(8, 10)}/${h.slice(5, 7)}/${h.slice(0, 4)}`);
+  if (r === null) return null;
+  const m = String(r).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (!m) { mostrarAviso("Fecha inválida: usá dd/mm/aaaa.", "aviso"); return null; }
+  const a = m[3].length === 2 ? `20${m[3]}` : m[3];
+  return `${a}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+}
+async function accionOponente(accion, fechaISO) {
+  try {
+    await pedir(`/api/trabajos/${sg.abierto}/oponente`, { method: "POST", body: { accion, fecha: fechaISO || undefined } });
+    await abrirFicha(sg.abierto);
+    cargar();
+  } catch (e) { mostrarAviso(`No se guardó: ${e.message}`, "aviso"); }
+}
+function chipOponente(t) {
+  const r = t.recordatorio_oponente;
+  if (!r || t.estado === "cerrado") return "";
+  return r.debido
+    ? `<div class="sg-resultado ambar" title="Primer contacto: ${fecha(r.contacto)}${r.followups.length ? ` · ${r.followups.length} follow-up${r.followups.length > 1 ? "s" : ""}` : ""}">📨 ¿Respondió el oponente? · ${r.dias_desde_ultimo} días sin respuesta</div>`
+    : `<div class="sg-oponente-prox" title="Primer contacto: ${fecha(r.contacto)}">📨 Sin respuesta del oponente · consultar el ${fecha(r.proxima)}</div>`;
+}
+function bloqueOponente(d) {
+  const t = d.trabajo;
+  if (t.servicio !== "oposicion" || (!t.oponente_contacto && (t.etapa || 0) < ETAPA_OPO_CONTACTO)) return "";
+  const r = t.recordatorio_oponente;
+  const fus = (t.oponente_followups || []).map((f) => String(f).slice(0, 10)).sort();
+  let cuerpo;
+  if (!t.oponente_contacto) {
+    cuerpo = `<p class="sg-exp-aviso">Cargá el día en que le escribieron al oponente por primera vez: desde ahí el panel te va a preguntar cada tanto si respondió.</p>
+      <div class="sg-escritos"><button type="button" class="sg-btn sg-btn-mini" data-oponente="contacto">📅 Cargar fecha del primer contacto</button></div>`;
+  } else if (t.oponente_respondio) {
+    cuerpo = `<p class="sg-oponente-ok">✓ El oponente respondió el <b>${fecha(t.oponente_respondio)}</b>.</p>
+      <div class="sg-escritos"><button type="button" class="sg-btn sg-btn-suave sg-btn-mini" data-oponente="sin_respuesta">↩ Deshacer (no respondió)</button></div>`;
+  } else if (r) {
+    const plazo = r.dias_al_vencimiento == null ? "" : r.dias_al_vencimiento >= 0
+      ? ` Quedan <b>${r.dias_al_vencimiento} días</b> del plazo de 3 meses para el acuerdo.` : " <b>El plazo de 3 meses ya venció.</b>";
+    cuerpo = `${r.debido
+      ? `<div class="sg-oponente-pregunta"><b>¿Respondió el oponente?</b> El último mail fue el ${fecha(r.base)} (hace ${r.dias_desde_ultimo} días).${plazo}</div>
+        <div class="sg-escritos">
+          <button type="button" class="sg-btn sg-btn-mini" data-oponente="respondio">✓ Sí, respondió</button>
+          <button type="button" class="sg-btn sg-btn-mini sg-btn-suave" data-oponente="followup">✉ No: le mandé un follow-up hoy</button>
+          <button type="button" class="sg-btn sg-btn-mini sg-btn-suave" data-armar-mail title="Plantilla «Oposición: follow-up al oponente»">Armar el follow-up</button>
+        </div>`
+      : `<p class="sg-exp-aviso">Sin respuesta por ahora. El panel vuelve a preguntar el <b>${fecha(r.proxima, true)}</b> (cada ${r.intervalo} días desde el último mail).${plazo}</p>
+        <div class="sg-escritos">
+          <button type="button" class="sg-btn sg-btn-mini sg-btn-suave" data-oponente="respondio">✓ Ya respondió</button>
+          <button type="button" class="sg-btn sg-btn-mini sg-btn-suave" data-oponente="followup">✉ Le mandé otro follow-up</button>
+        </div>`}`;
+  } else {
+    cuerpo = `<p class="sg-exp-aviso">Sin recordatorios: el trabajo ya está en «Acuerdo o retiro» o cerrado.</p>`;
+  }
+  const hist = `<ul class="sg-oponente-hist">
+      ${t.oponente_contacto ? `<li>📤 Primer contacto: <b>${fecha(t.oponente_contacto)}</b> <button type="button" class="sg-link" data-oponente="contacto" title="Cambiar la fecha">cambiar</button></li>` : ""}
+      ${fus.map((f, i) => `<li>✉ Follow-up ${i + 1}: <b>${fecha(f)}</b> <button type="button" class="sg-link" data-oponente-quitar="${esc(f)}" title="Borrar este follow-up">quitar</button></li>`).join("")}
+    </ul>`;
+  return `<div class="sg-bloque sg-oponente"><h3>📨 Contacto con el oponente</h3>${hist}${cuerpo}</div>`;
+}
+document.addEventListener("click", (ev) => {
+  const q = ev.target.closest("[data-oponente-quitar]");
+  if (q && sg.abierto) {
+    if (confirm(`¿Borrar el follow-up del ${fecha(q.dataset.oponenteQuitar)}?`)) accionOponente("quitar_followup", q.dataset.oponenteQuitar);
+    return;
+  }
+  const b = ev.target.closest("[data-oponente]");
+  if (!b || !sg.abierto) return;
+  const a = b.dataset.oponente;
+  if (a === "contacto") {
+    const f = pedirFecha("¿Qué día le escribieron al oponente por primera vez? (dd/mm/aaaa)");
+    if (f) accionOponente("contacto", f);
+  } else if (a === "followup") {
+    const f = pedirFecha("¿Qué día le mandaron el follow-up? (dd/mm/aaaa)");
+    if (f) accionOponente("followup", f);
+  } else if (a === "respondio") {
+    const f = pedirFecha("¿Qué día respondió el oponente? (dd/mm/aaaa)");
+    if (f) accionOponente("respondio", f);
+  } else if (a === "sin_respuesta") accionOponente("sin_respuesta");
 });
